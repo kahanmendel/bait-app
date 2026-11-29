@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% from "_minhagim.html" import minhag_select %}
+{% block title %}קהילות וקבוצות{% endblock %}
+{% block content %}
+
+<div class="card">
+    <h2 style="margin-bottom:8px;">🏘️ קהילות וקבוצות</h2>
+    <p style="font-size:13px;color:#666;margin-bottom:16px;">
+        המנהגים יורשים בשרשרת: <strong>החרגה אישית → קבוצה → קהילה → ברירת מחדל</strong>.
+        חוליה שבה כתוב "אין דעה" מעבירה את ההחלטה לחוליה שמעליה.
+        בקהילה <strong>סגורה</strong> רק המדריך קובע; בקהילה <strong>פתוחה</strong> המשתמשת רשאית לחרוג בעצמה.
+    </p>
+
+    <form method="POST" action="/admin/communities/create" style="background:#f8f9fa;padding:12px;border-radius:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
+        <div><label style="font-size:12px;">שם קהילה או עדה</label><input type="text" name="name" required style="min-width:180px;"></div>
+        <div><label style="font-size:12px;">סוג</label>
+            <select name="settings_mode">
+                <option value="closed">סגורה — המדריך קובע</option>
+                <option value="open">פתוחה — שליטה עצמית</option>
+            </select>
+        </div>
+        <div style="flex:1;"><label style="font-size:12px;">הערה</label><input type="text" name="notes"></div>
+        <button class="btn btn-primary">הוסף קהילה</button>
+    </form>
+</div>
+
+{% for community in communities %}
+<div class="card" style="border-right:4px solid {{ '#27ae60' if community.is_open else '#2c3e50' }};">
+    <form method="POST" action="/admin/communities/{{ community.id }}">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px;">
+            <div><label style="font-size:12px;">שם הקהילה</label><input type="text" name="name" value="{{ community.name }}"></div>
+            <div><label style="font-size:12px;">סוג</label>
+                <select name="settings_mode">
+                    <option value="closed" {% if not community.is_open %}selected{% endif %}>סגורה</option>
+                    <option value="open" {% if community.is_open %}selected{% endif %}>פתוחה</option>
+                </select>
+            </div>
+            <div><label style="font-size:12px;">פעילה</label>
+                <select name="active">
+                    <option value="1" {% if community.active %}selected{% endif %}>כן</option>
+                    <option value="0" {% if not community.active %}selected{% endif %}>לא</option>
+                </select>
+            </div>
+            <div style="flex:1;"><label style="font-size:12px;">הערה</label><input type="text" name="notes" value="{{ community.notes or '' }}"></div>
+        </div>
+
+        <div style="font-size:13px;font-weight:bold;margin-bottom:6px;">מנהגי הקהילה</div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;">
+            {% for field in minhag_fields %}
+            <div><label style="font-size:12px;">{{ MINHAG_NAMES[field] }}</label>
+                {{ minhag_select(field, community) }}
+            </div>
+            {% endfor %}
+        </div>
+        <button class="btn btn-primary" style="margin-top:12px;">שמור קהילה</button>
+    </form>
+
+    <hr style="margin:16px 0;">
+
+    {% for group in community.groups %}
+    <div style="background:#f8f9fa;padding:12px;border-radius:8px;margin-bottom:10px;">
+        <form method="POST" action="/admin/groups/{{ group.id }}">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
+                <div><label style="font-size:12px;">שם הקבוצה</label><input type="text" name="name" value="{{ group.name }}"></div>
+                <div><label style="font-size:12px;">פעילה</label>
+                    <select name="active">
+                        <option value="1" {% if group.active %}selected{% endif %}>כן</option>
+                        <option value="0" {% if not group.active %}selected{% endif %}>לא</option>
+                    </select>
+                </div>
+                <div style="flex:1;"><label style="font-size:12px;">הערה</label><input type="text" name="notes" value="{{ group.notes or '' }}"></div>
+            </div>
+            <div style="font-size:12px;color:#666;margin:8px 0;">
+                {{ group.members|length }} משתמשות
+                {% if group.leaders %}
+                &nbsp;|&nbsp; מדריך: {% for l in group.leaders %}<strong>{{ l.name or l.phone }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}
+                {% else %}
+                &nbsp;|&nbsp; <span style="color:#c0392b;">אין מדריך</span>
+                {% endif %}
+            </div>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;">
+                {% for field in minhag_fields %}
+                <div><label style="font-size:12px;">{{ MINHAG_NAMES[field] }}</label>
+                    {{ minhag_select(field, group, inherit_label='אין דעה — לפי הקהילה') }}
+                </div>
+                {% endfor %}
+            </div>
+            <button class="btn btn-primary" style="margin-top:10px;font-size:12px;padding:6px 12px;">שמור קבוצה</button>
+        </form>
+
+        {% if group.members %}
+        <table style="width:100%;font-size:12px;margin-top:10px;border-collapse:collapse;">
+            <tr style="background:#e9ecef;"><th style="padding:6px;text-align:right;">משתמשת</th><th style="padding:6px;text-align:right;">טלפון</th><th style="padding:6px;text-align:right;">החרגות</th><th style="padding:6px;text-align:right;">פעולות</th></tr>
+            {% for m in group.members %}
+            <tr style="border-bottom:1px solid #dee2e6;">
+                <td style="padding:6px;">{{ m.name or '—' }}</td>
+                <td style="padding:6px;">{{ m.phone }}</td>
+                <td style="padding:6px;">
+                    {% if m.override_count %}<span style="color:#e67e22;">{{ m.override_count }} החרגות</span>{% else %}<span style="color:#999;">יורשת הכל</span>{% endif %}
+                </td>
+                <td style="padding:6px;">
+                    <form method="POST" action="/admin/users/{{ m.id }}/assign" style="display:inline;">
+                        <input type="hidden" name="clear_overrides" value="1">
+                        <button class="btn" style="background:#e67e22;color:white;font-size:11px;padding:3px 8px;">נקה החרגות</button>
+                    </form>
+                    <form method="POST" action="/admin/users/{{ m.id }}/assign" style="display:inline;">
+                        <input type="hidden" name="group_id" value="">
+                        <button class="btn" style="background:#95a5a6;color:white;font-size:11px;padding:3px 8px;">הסר מהקבוצה</button>
+                    </form>
+                    <form method="POST" action="/admin/users/{{ m.id }}/assign" style="display:inline;">
+                        <input type="hidden" name="leads_group_id" value="{{ group.id }}">
+                        <button class="btn" style="background:#3498db;color:white;font-size:11px;padding:3px 8px;">מנה כמדריך</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </table>
+        {% endif %}
+    </div>
+    {% endfor %}
+
+    <form method="POST" action="/admin/groups/create" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
+        <input type="hidden" name="community_id" value="{{ community.id }}">
+        <div><label style="font-size:12px;">קבוצה חדשה (רב או מדריך)</label><input type="text" name="name" required style="min-width:180px;"></div>
+        <div style="flex:1;"><label style="font-size:12px;">הערה</label><input type="text" name="notes"></div>
+        <button class="btn btn-success">הוסף קבוצה</button>
+    </form>
+</div>
+{% endfor %}
+
+<div class="card">
+    <h3 style="margin-bottom:12px;">משתמשות שאינן משויכות ({{ unassigned|length }})</h3>
+    {% if not unassigned %}
+    <p style="color:#666;font-size:13px;">כולן משויכות לקבוצה.</p>
+    {% else %}
+    <p style="font-size:12px;color:#666;margin-bottom:8px;">
+        משתמשת שאינה משויכת שולטת במנהגים שלה בעצמה. שיוך אינו מנקה החרגות
+        קיימות — יש לנקות אותן במפורש כדי שתירש מהקבוצה.
+    </p>
+    <table style="width:100%;font-size:13px;border-collapse:collapse;">
+        {% for u in unassigned %}
+        <tr style="border-bottom:1px solid #eee;">
+            <td style="padding:6px;">{{ u.name or '—' }}</td>
+            <td style="padding:6px;">{{ u.phone }}</td>
+            <td style="padding:6px;">{{ u.status_label }}</td>
+            <td style="padding:6px;">
+                <form method="POST" action="/admin/users/{{ u.id }}/assign" style="display:flex;gap:6px;align-items:center;">
+                    <select name="group_id" required style="font-size:12px;">
+                        <option value="">בחר קבוצה…</option>
+                        {% for c in communities %}{% for g in c.groups %}
+                        <option value="{{ g.id }}">{{ c.name }} / {{ g.name }}</option>
+                        {% endfor %}{% endfor %}
+                    </select>
+                    <label style="font-size:11px;"><input type="checkbox" name="clear_overrides" value="1" checked> נקה החרגות</label>
+                    <button class="btn btn-primary" style="font-size:11px;padding:4px 10px;">שייך</button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+</div>
+{% endblock %}

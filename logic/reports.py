@@ -76,6 +76,46 @@ def _describe(user, stats, index):
     return lines
 
 
+def recency_label(last_date):
+    """
+    ותק גס של הדיווח האחרון, בלי תאריך.
+
+    מטרת הסטטיסטיקה למדריך היא לזהות מי אינה משתמשת במערכת, ולכן מוצג
+    טווח ולא תאריך: תאריך ראייה מדויק חושף תזמון מחזור, וזה אינו מה
+    שהמדריך צריך לשם כך.
+    """
+    if last_date is None:
+        return 'אין דיווחים'
+    days = (datetime.now(ISRAEL).date() - last_date).days
+    if days <= 7:
+        return 'דיווחה בשבוע האחרון'
+    if days <= 30:
+        return 'דיווחה בחודש האחרון'
+    if days <= 60:
+        return 'דיווחה בחודשיים האחרונים'
+    if days <= 120:
+        return 'לא דיווחה מעל חודשיים'
+    return 'לא דיווחה מעל ארבעה חודשים'
+
+
+def member_stats(users):
+    """
+    סטטיסטיקה למדריך: user_id -> מספר ראיות, ותק גס, וכמה דורשות אימות.
+
+    אין כאן תאריכים, שעות, עונות, ימי פרישה, הפסק טהרה או הריון.
+    """
+    raw = _veeset_stats()
+    result = {}
+    for user in users:
+        info = raw.get(user.id, {'count': 0, 'last': None, 'review': 0})
+        result[user.id] = {
+            'count': info['count'],
+            'recency': recency_label(info['last']),
+            'review': info['review'],
+        }
+    return result
+
+
 def build_users_report():
     """מחזיר (נושא, גוף) לדוח המנויים."""
     users = User.query.order_by(User.created_at.desc()).all()

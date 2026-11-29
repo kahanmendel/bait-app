@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "_minhagim.html" import minhag_select, effective_badge %}
+{% block title %}ניהול הקבוצה{% endblock %}
+{% block content %}
+
+<div class="card">
+    <h2 style="margin-bottom:4px;">👥 {{ group.name }}</h2>
+    <p style="font-size:13px;color:#666;">
+        קהילה: <strong>{{ community.name }}</strong> ({{ community.mode_label }})
+        &nbsp;|&nbsp; {{ members|length }} משתמשות
+    </p>
+    {% if community.is_open %}
+    <p style="font-size:12px;color:#e67e22;margin-top:6px;">
+        הקהילה פתוחה — ההגדרות שתקבע כאן הן ברירת מחדל, וכל משתמשת רשאית לחרוג מהן בעצמה.
+    </p>
+    {% else %}
+    <p style="font-size:12px;color:#555;margin-top:6px;">
+        הקהילה סגורה — רק אתה קובע מנהגים, והחרגה ליחיד נעשית מכאן.
+    </p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h3 style="margin-bottom:10px;">הגדרות הקבוצה כולה</h3>
+    <p style="font-size:12px;color:#666;margin-bottom:10px;">
+        "אין דעה" מעביר את ההחלטה לקהילה. השינוי חל על כל מי שאין לה החרגה אישית.
+    </p>
+    <form method="POST" action="/leader/group">
+        <div style="display:flex;gap:12px;flex-wrap:wrap;">
+            {% for field in minhag_fields %}
+            <div><label style="font-size:12px;">{{ MINHAG_NAMES[field] }}</label>
+                {{ minhag_select(field, group, inherit_label='אין דעה — לפי הקהילה') }}
+            </div>
+            {% endfor %}
+        </div>
+        <div class="form-group" style="margin-top:10px;">
+            <label style="font-size:12px;">הערה לקבוצה</label>
+            <input type="text" name="notes" value="{{ group.notes or '' }}">
+        </div>
+        <button class="btn btn-primary">שמור הגדרות קבוצה</button>
+    </form>
+</div>
+
+<div class="card">
+    <h3 style="margin-bottom:10px;">בנות הקבוצה</h3>
+    <form method="POST" action="/leader/find" style="display:flex;gap:8px;align-items:end;margin-bottom:12px;background:#f8f9fa;padding:10px;border-radius:8px;">
+        <div><label style="font-size:12px;">איתור לפי מספר טלפון</label><input type="tel" name="phone" placeholder="05X-XXXXXXX" required></div>
+        <button class="btn btn-primary" style="font-size:13px;">חפש</button>
+    </form>
+
+    <p style="font-size:12px;color:#666;margin-bottom:8px;">
+        הסטטיסטיקה כאן היא לשימוש בלבד — מספר דיווחים וותק גס. אין לך גישה
+        לתאריכי ראיות, לימי פרישה, להפסק טהרה או להריון.
+    </p>
+
+    <table style="width:100%;font-size:13px;border-collapse:collapse;">
+        <tr style="background:#2c3e50;color:white;">
+            <th style="padding:8px;text-align:right;">שם</th>
+            <th style="padding:8px;text-align:right;">טלפון</th>
+            <th style="padding:8px;text-align:right;">שימוש</th>
+            <th style="padding:8px;text-align:right;">החרגות</th>
+            <th style="padding:8px;text-align:right;"></th>
+        </tr>
+        {% for m in members %}
+        <tr style="border-bottom:1px solid #eee;">
+            <td style="padding:8px;">{{ m.name or '—' }}</td>
+            <td style="padding:8px;">{{ m.phone }}</td>
+            <td style="padding:8px;font-size:12px;">
+                {{ stats[m.id].count }} דיווחים — {{ stats[m.id].recency }}
+                {% if stats[m.id].review %}
+                <div style="color:#c0392b;">⚠️ {{ stats[m.id].review }} דורשות אימות עונה</div>
+                {% endif %}
+            </td>
+            <td style="padding:8px;">
+                {% if m.override_count %}
+                <span style="color:#e67e22;font-size:12px;">{{ m.override_count }} החרגות</span>
+                {% else %}
+                <span style="color:#999;font-size:12px;">יורשת הכל</span>
+                {% endif %}
+            </td>
+            <td style="padding:8px;">
+                <a href="/leader/member/{{ m.id }}" class="btn btn-primary" style="font-size:11px;padding:4px 10px;text-decoration:none;">הגדרות</a>
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% if not members %}
+    <p style="color:#666;font-size:13px;">אין עדיין משתמשות בקבוצה. מנהל המערכת משייך אותן במסך הקהילות.</p>
+    {% endif %}
+</div>
+{% endblock %}

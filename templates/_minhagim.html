@@ -1,0 +1,27 @@
+{# בוחר מנהג עם מצב ירושה. suffix='' לקהילה ולקבוצה, '_override' למשתמשת #}
+{% macro minhag_select(field, holder, suffix='', inherit_label='אין דעה — יורש') %}
+{% set current = holder|attr(field + suffix) %}
+<select name="{{ field }}" style="min-width:190px;">
+    <option value="inherit" {% if current is none %}selected{% endif %}>{{ inherit_label }}</option>
+    {% if field == 'minhag_yemei_sfira' %}
+    <option value="ashkenaz" {% if current == 'ashkenaz' %}selected{% endif %}>5 ימים (אשכנז)</option>
+    <option value="beit_yosef" {% if current == 'beit_yosef' %}selected{% endif %}>4 ימים (בית יוסף)</option>
+    {% else %}
+    <option value="1" {% if current is not none and current %}selected{% endif %}>מופעל</option>
+    <option value="0" {% if current is not none and not current %}selected{% endif %}>מבוטל</option>
+    {% endif %}
+</select>
+{% endmacro %}
+
+{# תצוגת הערך האפקטיבי של משתמשת, עם המקור שממנו הגיע #}
+{% macro effective_badge(user, field) %}
+{% set value, source = user.minhag_with_source(field) %}
+{% if field == 'minhag_yemei_sfira' %}
+<strong>{{ '5 ימים' if value == 'ashkenaz' else '4 ימים' }}</strong>
+{% else %}
+<strong style="color:{{ '#27ae60' if value else '#999' }};">{{ 'מופעל' if value else 'מבוטל' }}</strong>
+{% endif %}
+<span style="font-size:11px;background:{{ '#ffeaa7' if source == 'user' else '#dfe6e9' }};color:#555;padding:2px 7px;border-radius:10px;">
+    {{ 'החרגה אישית' if source == 'user' else SOURCE_NAMES[source] }}
+</span>
+{% endmacro %}

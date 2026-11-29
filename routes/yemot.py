@@ -29,7 +29,8 @@ from flask import Blueprint, Response, request, current_app
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
-from models import (User, Veeset, Reminder, SOURCE_NAMES, normalize_phone)
+from models import (User, Veeset, Reminder, MINHAG_DEFAULTS,
+                    SOURCE_NAMES, normalize_phone)
 from logic import yemot as y
 from logic.calculations import hdate_str
 from logic.expected import get_user_expected
@@ -77,6 +78,15 @@ MINHAG_KEYS = {
 
 # הקשה -> שעות מראש לתזכורת
 REMINDER_HOURS = {'1': 6, '2': 12, '3': 24, '4': 48}
+
+# הקשה -> (שדה, שם להקראה) בתפריט המדריך
+LEADER_MINHAG_KEYS = {
+    '1': ('minhag_or_zarua', 'אור זרוע'),
+    '2': ('minhag_shmirah_kefulah', 'שמירה כפולה'),
+    '3': ('minhag_tikou', 'תיקו'),
+    '4': ('minhag_haflagah_aruka', 'הפלגה ארוכה'),
+    '5': ('minhag_yemei_sfira', 'ימי הספירה'),
+}
 
 
 def _reply(text):
@@ -209,7 +219,14 @@ def yemot_gateway():
     if not user.check_pin_for(phone, pin):
         return _reply(_end(y.t('הקוד שהוקש שגוי')))
 
-    # ===== שלב 2: תפריט ראשי =====
+    # ===== שלב 2: מדריך? תפריט ניהול הקבוצה =====
+    if user.is_leader:
+        answer = _flow_leader(user, values)
+        # None פירושו שהמדריך בחר את התפריט האישי שלו
+        if answer is not None:
+            return _reply(answer)
+
+    # ===== שלב 3: תפריט ראשי =====
     menu = _value(values, 'menu')
     if not menu:
         return _reply(_main_menu(greet=user.name))
@@ -691,3 +708,189 @@ def _flow_reminders(user):
     parts += [y.msgs(y.g_date(r.gregorian_date), y.t(r.title or 'תזכורת'))
               for r in reminders]
     return _main_menu(*parts)
+
+
+# ===== תפריט המדריך =====
+#
+# מדריך מזוהה לפי leads_group_id, ורשאי לגעת רק בקבוצה שהוא מדריך ובבנות
+# שמשויכות אליה. כל ענף שכותב מסתיים בניתוק, כמו שאר הכותבים בקובץ, כדי
+# שערכי הביניים לא יישארו בשיחה ויגרמו לכתיבה נוספת.
+
+
+def _say_minhag_value(field, value):
+    """הקראת ערך מנהג, כולל ימי הספירה שאינם כן ולא."""
+    if field == 'minhag_yemei_sfira':
+        return y.msgs(y.n(4 if value == 'beit_yosef' else 5), y.t('ימים'))
+    return y.t(_on_off(value))
+
+
+def _leader_menu(user, *messages):
+    group = user.led_group
+    parts = list(messages) or [
+        y.t(f'שלום, כאן ניהול הקבוצה {group.name}'),
+        y.t(f'בקהילה {group.community.name}'),
+    ]
+    parts += [
+        y.t('לשמיעת הגדרות הקבוצה הקישי 1'),
+        y.t('לשינוי מנהג לכל הקבוצה הקישי 2'),
+        y.t('להגדרות של משתמשת לפי מספר טלפון הקישי 3'),
+        y.t('לתפריט האישי שלך הקישי 8'),
+        y.t('לסיום הקישי 9'),
+    ]
+    return y.read(y.msgs(*parts), 'ld_menu', max_digits=1, min_digits=1,
+                  digits_allowed=[1, 2, 3, 8, 9])
+
+
+def _flow_leader(user, values):
+    """
+    מחזיר תשובה לימות, או None כדי להמשיך לתפריט האישי של המדריך.
+    """
+    group = user.led_group
+    if group is None:
+        return _end(y.t('הקבוצה שאתה מדריך אינה קיימת במערכת'))
+
+    choice = _value(values, 'ld_menu')
+    if not choice:
+        return _leader_menu(user)
+
+    if len(values.getlist('ld_menu')) > MAX_MENU_ROUNDS:
+        current_app.logger.warning('yemot: leader menu round limit reached')
+        return _end(y.t('אירעה תקלה'), y.t('נא להתקשר שוב'))
+
+    if choice == '8':
+        return None
+    if choice == '1':
+        return _leader_say_group(user, group)
+    if choice == '2':
+        return _leader_set_group(user, group, values)
+    if choice == '3':
+        return _leader_member(user, group, values)
+    return _end(y.t('להתראות'))
+
+
+def _leader_say_group(user, group):
+    """הקראת מה שהקבוצה קובעת, ומה יורש מהקהילה."""
+    parts = [y.t(f'הגדרות הקבוצה {group.name}')]
+    for field, name in LEADER_MINHAG_KEYS.values():
+        stated = getattr(group, field)
+        if stated is None:
+            parts.append(y.msgs(y.t(f'{name} לפי הקהילה'),
+                                _say_minhag_value(
+                                    field, getattr(group.community, field)
+                                    if getattr(group.community, field) is not None
+                                    else MINHAG_DEFAULTS[field])))
+        else:
+            parts.append(y.msgs(y.t(name), _say_minhag_value(field, stated)))
+
+    members = User.query.filter_by(group_id=group.id).all()
+    excluded = sum(1 for m in members if m.override_count)
+    parts.append(y.msgs(y.t('בקבוצה'), y.n(len(members)), y.t('משתמשות')))
+    if excluded:
+        parts.append(y.msgs(y.t('מהן'), y.n(excluded),
+                            y.t('עם החרגה אישית')))
+    return _leader_menu(user, *parts)
+
+
+def _leader_pick_minhag(val_name, prompt):
+    parts = [y.t(prompt)]
+    parts += [y.t(f'ל{name} הקישי {key}')
+              for key, (_, name) in LEADER_MINHAG_KEYS.items()]
+    return y.read(y.msgs(*parts), val_name, max_digits=1, min_digits=1,
+                  digits_allowed=list(LEADER_MINHAG_KEYS))
+
+
+def _leader_pick_value(val_name, field, name, current, inherit_label):
+    if field == 'minhag_yemei_sfira':
+        options = [y.t('לחמישה ימים הקישי 1'), y.t('לארבעה ימים הקישי 2')]
+    else:
+        options = [y.t('להפעלה הקישי 1'), y.t('לביטול הקישי 2')]
+    parts = [y.msgs(y.t(f'{name} כעת'), _say_minhag_value(field, current))]
+    parts += options
+    parts.append(y.t(f'{inherit_label} הקישי 3'))
+    return y.read(y.msgs(*parts), val_name, max_digits=1, min_digits=1,
+                  digits_allowed=[1, 2, 3])
+
+
+def _leader_value_from_key(field, key):
+    """ההקשה -> הערך שיישמר. 3 פירושו ירושה, כלומר None."""
+    if key == '3':
+        return None
+    if field == 'minhag_yemei_sfira':
+        return 'ashkenaz' if key == '1' else 'beit_yosef'
+    return key == '1'
+
+
+def _leader_set_group(user, group, values):
+    """שינוי מנהג לכל הקבוצה."""
+    key = _value(values, 'ld_minhag')
+    if not key:
+        return _leader_pick_minhag('ld_minhag', 'איזה מנהג לשנות לכל הקבוצה')
+    field, name = LEADER_MINHAG_KEYS[key]
+
+    answer = _value(values, 'ld_value')
+    if not answer:
+        current = getattr(group, field)
+        if current is None:
+            current = (getattr(group.community, field)
+                       if getattr(group.community, field) is not None
+                       else MINHAG_DEFAULTS[field])
+        return _leader_pick_value('ld_value', field, name, current,
+                                  'להחזרה להגדרת הקהילה')
+
+    setattr(group, field, _leader_value_from_key(field, answer))
+    db.session.commit()
+
+    if answer == '3':
+        return _end(y.t(f'{name} בקבוצה חזר להגדרת הקהילה'))
+    return _end(y.msgs(y.t(f'{name} בקבוצה'),
+                       _say_minhag_value(field, getattr(group, field))),
+                y.t('השינוי חל על כל מי שאין לה החרגה אישית'))
+
+
+def _leader_member(user, group, values):
+    """הגדרות של משתמשת אחת, לפי מספר הטלפון שלה."""
+    raw_phone = _value(values, 'ld_phone')
+    if not raw_phone:
+        return y.read(
+            y.t('נא להקיש את מספר הטלפון של המשתמשת ולסיים בסולמית'),
+            'ld_phone', max_digits=10, min_digits=9, typing_playback='Phone',
+        )
+
+    phone = normalize_phone(_digits(raw_phone))
+    target = User.query.filter_by(phone=phone, group_id=group.id).first()
+    if target is None:
+        target = User.query.filter_by(phone_husband=phone,
+                                      group_id=group.id).first()
+    if target is None:
+        return _end(y.t('המספר שהוקש אינו שייך לאף משתמשת בקבוצה שלך'))
+
+    key = _value(values, 'ld_member_minhag')
+    if not key:
+        parts = [y.t(f'ההגדרות של {target.name or "המשתמשת"}')]
+        for field, name in LEADER_MINHAG_KEYS.values():
+            value, source = target.minhag_with_source(field)
+            parts.append(y.msgs(y.t(name), _say_minhag_value(field, value),
+                                y.t(f'לפי {SOURCE_NAMES[source]}')))
+        parts.append(y.t('לשינוי, איזה מנהג להחריג לה'))
+        parts += [y.t(f'ל{name} הקישי {k}')
+                  for k, (_, name) in LEADER_MINHAG_KEYS.items()]
+        return y.read(y.msgs(*parts), 'ld_member_minhag', max_digits=1,
+                      min_digits=1, digits_allowed=list(LEADER_MINHAG_KEYS))
+
+    field, name = LEADER_MINHAG_KEYS[key]
+    answer = _value(values, 'ld_member_value')
+    if not answer:
+        return _leader_pick_value('ld_member_value', field, name,
+                                  target.minhag(field),
+                                  'לביטול ההחרגה וחזרה להגדרת הקבוצה')
+
+    setattr(target, field + '_override', _leader_value_from_key(field, answer))
+    db.session.commit()
+
+    if answer == '3':
+        value, source = target.minhag_with_source(field)
+        return _end(y.t(f'ההחרגה של {name} בוטלה'),
+                    y.msgs(y.t('וכעת'), _say_minhag_value(field, value),
+                           y.t(f'לפי {SOURCE_NAMES[source]}')))
+    return _end(y.t(f'{name} הוחרג עבור המשתמשת'),
+                _say_minhag_value(field, target.minhag(field)))

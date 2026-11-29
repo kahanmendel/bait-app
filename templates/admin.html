@@ -4,7 +4,10 @@
 <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:20px">
         <h2 style="margin:0">👤 ניהול משתמשים</h2>
-        <a href="/admin/send-report" class="btn" style="background:#3498db;color:white;padding:8px 14px;font-size:13px;text-decoration:none;border-radius:4px">📧 שלח דוח מנויים למייל</a>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a href="/admin/communities" class="btn" style="background:#8e44ad;color:white;padding:8px 14px;font-size:13px;text-decoration:none;border-radius:4px">🏘️ קהילות וקבוצות</a>
+            <a href="/admin/send-report" class="btn" style="background:#3498db;color:white;padding:8px 14px;font-size:13px;text-decoration:none;border-radius:4px">📧 שלח דוח מנויים למייל</a>
+        </div>
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:14px">
         <thead>
@@ -12,6 +15,7 @@
                 <th style="padding:10px;text-align:right">שם</th>
                 <th style="padding:10px;text-align:right">טלפון אישה</th>
                 <th style="padding:10px;text-align:right">טלפון בעל</th>
+                <th style="padding:10px;text-align:right">קבוצה</th>
                 <th style="padding:10px;text-align:right">תאריך הרשמה</th>
                 <th style="padding:10px;text-align:right">סטטוס</th>
                 <th style="padding:10px;text-align:right">פעולות</th>
@@ -23,6 +27,12 @@
                 <td style="padding:10px">{{ user.name or '—' }} {% if user.is_admin %}⭐{% endif %}</td>
                 <td style="padding:10px">{{ user.phone }}</td>
                 <td style="padding:10px">{{ user.phone_husband or '—' }}</td>
+                <td style="padding:10px;font-size:12px;">
+                    {% if user.group %}{{ user.community.name }} / {{ user.group.name }}
+                    {% if user.override_count %}<span style="color:#e67e22;"> ({{ user.override_count }} החרגות)</span>{% endif %}
+                    {% else %}<span style="color:#999;">לא משויכת</span>{% endif %}
+                    {% if user.is_leader %}<div style="color:#8e44ad;">מדריך</div>{% endif %}
+                </td>
                 <td style="padding:10px">{{ user.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
                 <td style="padding:10px">
                     {% if user.status == 'approved' %}

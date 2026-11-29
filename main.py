@@ -43,6 +43,8 @@ def create_app():
         from routes.pregnancy import pregnancy_bp
         from routes.admin import admin_bp
         from routes.yemot import yemot_bp
+        from routes.communities import communities_bp
+        from routes.leader import leader_bp
 
         app.register_blueprint(auth_bp)
         app.register_blueprint(veeset_bp)
@@ -54,6 +56,8 @@ def create_app():
         app.register_blueprint(pregnancy_bp)
         app.register_blueprint(admin_bp)
         app.register_blueprint(yemot_bp)
+        app.register_blueprint(communities_bp)
+        app.register_blueprint(leader_bp)
 
         try:
             db.create_all()
