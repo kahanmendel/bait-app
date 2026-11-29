@@ -1,9 +1,39 @@
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_required, current_user
 from extensions import db
-from models import User, normalize_phone
+from models import User, MINHAG_FIELDS, normalize_phone
 
 settings_bp = Blueprint('settings', __name__)
+
+
+def apply_minhag_form(user, form):
+    """
+    מחיל את בחירות המנהגים מהטופס על ההחרגות האישיות.
+
+    הערך 'inherit' מנקה את ההחרגה, וההגדרה חוזרת לירושה מהקבוצה ומהקהילה.
+    שדה שאינו מופיע בטופס אינו משנה דבר — עד כאן הכתיבה הייתה
+    "המנהג דלוק אם הוא בטופס", ולכן minhag_haflagah_aruka ו
+    minhag_yemei_sfira, ששניהם לא היו במסך בכלל, התאפסו בשקט בכל שמירה.
+    """
+    changed = []
+    for field in MINHAG_FIELDS:
+        if field not in form:
+            continue
+        raw = (form.get(field) or '').strip()
+        if raw == 'inherit':
+            value = None
+        elif field == 'minhag_yemei_sfira':
+            if raw not in ('ashkenaz', 'beit_yosef'):
+                continue
+            value = raw
+        else:
+            if raw not in ('0', '1'):
+                continue
+            value = raw == '1'
+        if getattr(user, field + '_override') != value:
+            changed.append(field)
+        setattr(user, field + '_override', value)
+    return changed
 
 @settings_bp.route('/settings', methods=['GET', 'POST'])
 @login_required
@@ -57,11 +87,13 @@ def settings():
         current_user.use_auto_times = 'use_auto_times' in request.form
         current_user.custom_hanetz = request.form.get('custom_hanetz') or None
         current_user.custom_shkia = request.form.get('custom_shkia') or None
-        current_user.minhag_yemei_sfira = request.form.get('minhag_yemei_sfira', 'ashkenaz')
-        current_user.minhag_or_zarua = 'minhag_or_zarua' in request.form
-        current_user.minhag_shmirah_kefulah = 'minhag_shmirah_kefulah' in request.form
-        current_user.minhag_tikou = 'minhag_tikou' in request.form
-        current_user.minhag_haflagah_aruka = 'minhag_haflagah_aruka' in request.form
+        # בקהילה סגורה רק המדריך קובע מנהגים
+        if current_user.can_edit_minhagim:
+            apply_minhag_form(current_user, request.form)
+        elif any(f in request.form for f in MINHAG_FIELDS):
+            flash('המנהגים נקבעים על ידי המדריך של הקבוצה ואינם ניתנים '
+                  'לשינוי עצמי', 'danger')
+
         current_user.reminder_hours_before = int(
             request.form.get('reminder_hours_before', 12))
         db.session.commit()

@@ -6,6 +6,103 @@ import secrets
 
 SUPER_ADMIN_PHONE = '0533134298'
 
+# המנהגים שיורשים מהקהילה ומהקבוצה. שאר ההגדרות — שם, טלפונים, קודים, מיקום,
+# זמנים ושעות תזכורת — נשארות אישיות ואינן יורשות.
+MINHAG_FIELDS = (
+    'minhag_or_zarua',
+    'minhag_shmirah_kefulah',
+    'minhag_tikou',
+    'minhag_haflagah_aruka',
+    'minhag_yemei_sfira',
+)
+
+# הערך כשאף אחד בשרשרת לא הביע דעה
+MINHAG_DEFAULTS = {
+    'minhag_or_zarua': False,
+    'minhag_shmirah_kefulah': False,
+    'minhag_tikou': False,
+    'minhag_haflagah_aruka': False,
+    'minhag_yemei_sfira': 'ashkenaz',
+}
+
+MINHAG_NAMES = {
+    'minhag_or_zarua': 'אור זרוע',
+    'minhag_shmirah_kefulah': 'שמירה כפולה',
+    'minhag_tikou': 'תיקו',
+    'minhag_haflagah_aruka': 'הפלגה ארוכה',
+    'minhag_yemei_sfira': 'ימי הספירה',
+}
+
+SOURCE_NAMES = {
+    'user': 'הגדרה אישית',
+    'group': 'הקבוצה',
+    'community': 'הקהילה',
+    'system': 'ברירת מחדל',
+}
+
+
+class MinhagHolder:
+    """
+    עמודות המנהגים בקהילה ובקבוצה. NULL פירושו שאין דעה, וההגדרה יורדת
+    לחוליה הבאה בשרשרת.
+    """
+    minhag_or_zarua = db.Column(db.Boolean)
+    minhag_shmirah_kefulah = db.Column(db.Boolean)
+    minhag_tikou = db.Column(db.Boolean)
+    minhag_haflagah_aruka = db.Column(db.Boolean)
+    minhag_yemei_sfira = db.Column(db.String(10))
+
+    def stated_minhagim(self):
+        """רק המנהגים שבהם החוליה הזאת הביעה דעה."""
+        return {f: getattr(self, f) for f in MINHAG_FIELDS
+                if getattr(self, f) is not None}
+
+
+class Community(db.Model, MinhagHolder):
+    """
+    קהילה או עדה — החוליה העליונה בשרשרת ההגדרות.
+
+    settings_mode קובע אם המשתמשת רשאית לשנות מנהג בעצמה:
+      'closed' — רק המדריך קובע, והחרגת יחיד נעשית בידיו
+      'open'   — הגדרות הקהילה הן ברירת מחדל, והמשתמשת רשאית לחרוג לבד
+    """
+    __tablename__ = 'communities'
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), unique=True, nullable=False)
+    settings_mode = db.Column(db.String(10), default='closed')
+    notes = db.Column(db.Text)
+    active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    groups = db.relationship('LeaderGroup', backref='community', lazy=True)
+
+    @property
+    def is_open(self):
+        return self.settings_mode == 'open'
+
+    @property
+    def mode_label(self):
+        return 'פתוחה' if self.is_open else 'סגורה'
+
+
+class LeaderGroup(db.Model, MinhagHolder):
+    """
+    תת קבוצה בתוך קהילה, באחריות רב או מדריך זוגות.
+
+    השם בבסיס הנתונים אינו groups, כי GROUPS היא מילה שמורה ב-Postgres.
+    """
+    __tablename__ = 'leader_groups'
+    id = db.Column(db.Integer, primary_key=True)
+    community_id = db.Column(db.Integer, db.ForeignKey('communities.id'),
+                             nullable=False)
+    name = db.Column(db.String(100), nullable=False)
+    notes = db.Column(db.Text)
+    active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    members = db.relationship('User', backref='group', lazy=True,
+                              foreign_keys='User.group_id')
+    leaders = db.relationship('User', backref='led_group', lazy=True,
+                              foreign_keys='User.leads_group_id')
+
 
 def normalize_phone(raw):
     """מספר טלפון בצורה אחידה — בלי מקפים, רווחים וקידומת בינלאומית."""
@@ -33,12 +130,23 @@ class User(UserMixin, db.Model):
     use_auto_times = db.Column(db.Boolean, default=True)
     custom_hanetz = db.Column(db.String(5))
     custom_shkia = db.Column(db.String(5))
-    # מנהגים
-    minhag_or_zarua = db.Column(db.Boolean, default=False)
-    minhag_shmirah_kefulah = db.Column(db.Boolean, default=False)
-    minhag_tikou = db.Column(db.Boolean, default=False)
-    minhag_haflagah_aruka = db.Column(db.Boolean, default=False)
-    minhag_yemei_sfira = db.Column(db.String(10), default='ashkenaz')
+    # שיוך לקבוצה, ובשבילה לקהילה
+    group_id = db.Column(db.Integer, db.ForeignKey('leader_groups.id'))
+    # הקבוצה שהמשתמש הזה מדריך. ריק פירושו שאינו מדריך
+    leads_group_id = db.Column(db.Integer, db.ForeignKey('leader_groups.id'))
+
+    # החרגות אישיות של מנהגים. שמות העמודות בבסיס הנתונים נשארו כשהיו, כדי
+    # שלא תידרש מיגרציה, אבל המשמעות השתנתה: NULL פירושו "יורש מהקבוצה".
+    # הערך האפקטיבי נקרא דרך התכונות שלמטה, ולכן כל קוד החישוב ההלכתי קורא
+    # user.minhag_tikou ומקבל את התוצאה של שרשרת ההורשה בלי לדעת עליה.
+    minhag_or_zarua_override = db.Column('minhag_or_zarua', db.Boolean)
+    minhag_shmirah_kefulah_override = db.Column('minhag_shmirah_kefulah',
+                                                db.Boolean)
+    minhag_tikou_override = db.Column('minhag_tikou', db.Boolean)
+    minhag_haflagah_aruka_override = db.Column('minhag_haflagah_aruka',
+                                               db.Boolean)
+    minhag_yemei_sfira_override = db.Column('minhag_yemei_sfira',
+                                            db.String(10))
     # הריון
     pregnancy_start_date = db.Column(db.Date)
     pregnancy_due_date = db.Column(db.Date)
@@ -77,6 +185,104 @@ class User(UserMixin, db.Model):
         if self.is_husband_phone(phone) and self.pin_hash_husband:
             return check_password_hash(self.pin_hash_husband, str(pin))
         return self.check_pin(pin)
+
+    # ===== הגדרות יורשות =====
+
+    @property
+    def community(self):
+        return self.group.community if self.group else None
+
+    @property
+    def is_leader(self):
+        return self.leads_group_id is not None
+
+    def minhag_with_source(self, field, ignore_override=False):
+        """
+        (הערך האפקטיבי, מאיפה הגיע) — 'user', 'group', 'community' או 'system'.
+
+        ignore_override=True מחזיר את הערך שהיה חל בלי ההחרגה האישית, כדי
+        שהממשק יוכל להציג "יורש מהקבוצה" עם הערך שמאחוריו.
+
+        שרשרת ההורשה זהה בקהילה סגורה ובפתוחה. מה שמשתנה ביניהן הוא רק מי
+        רשאי לכתוב את ההחרגה האישית, ראה can_edit_minhagim.
+
+        קהילה או קבוצה שאינה active ממשיכה להוריש. active משמש לרשימות
+        ולממשק, ולא לביטול שקט של מנהגים שאנשים כבר מסתמכים עליהם.
+        """
+        own = None if ignore_override else getattr(self, field + '_override')
+        if own is not None:
+            return own, 'user'
+
+        group = self.group
+        if group is not None:
+            value = getattr(group, field)
+            if value is not None:
+                return value, 'group'
+            community = group.community
+            if community is not None:
+                value = getattr(community, field)
+                if value is not None:
+                    return value, 'community'
+
+        return MINHAG_DEFAULTS[field], 'system'
+
+    def minhag(self, field):
+        """הערך האפקטיבי של מנהג יחיד."""
+        return self.minhag_with_source(field)[0]
+
+    def inherited_minhag_with_source(self, field):
+        """הערך שהיה חל עליה בלי ההחרגה האישית, ומאיפה הוא בא."""
+        return self.minhag_with_source(field, ignore_override=True)
+
+    def minhagim(self):
+        """כל המנהגים האפקטיביים, שדה -> ערך."""
+        return {f: self.minhag(f) for f in MINHAG_FIELDS}
+
+    def minhagim_with_sources(self):
+        """כל המנהגים, שדה -> (ערך, מקור)."""
+        return {f: self.minhag_with_source(f) for f in MINHAG_FIELDS}
+
+    def has_override(self, field):
+        return getattr(self, field + '_override') is not None
+
+    @property
+    def override_count(self):
+        return sum(1 for f in MINHAG_FIELDS if self.has_override(f))
+
+    @property
+    def can_edit_minhagim(self):
+        """
+        בקהילה סגורה רק המדריך קובע מנהגים. משתמשת שאינה משויכת לקהילה
+        שולטת בשלה, כדי שחשבון עצמאי לא יינעל בחוץ.
+        """
+        community = self.community
+        if community is None:
+            return True
+        return community.is_open
+
+    # ===== המנהגים האפקטיביים =====
+    # קוד החישוב ההלכתי קורא את השמות האלה ומקבל את תוצאת ההורשה, בלי
+    # לדעת עליה דבר. הערך האישי נכתב לעמודות ה-override.
+
+    @property
+    def minhag_or_zarua(self):
+        return self.minhag('minhag_or_zarua')
+
+    @property
+    def minhag_shmirah_kefulah(self):
+        return self.minhag('minhag_shmirah_kefulah')
+
+    @property
+    def minhag_tikou(self):
+        return self.minhag('minhag_tikou')
+
+    @property
+    def minhag_haflagah_aruka(self):
+        return self.minhag('minhag_haflagah_aruka')
+
+    @property
+    def minhag_yemei_sfira(self):
+        return self.minhag('minhag_yemei_sfira')
 
     @property
     def status(self):

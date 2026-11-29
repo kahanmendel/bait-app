@@ -13,6 +13,9 @@ ADDED_COLUMNS = {
         'pin_hash_husband': 'VARCHAR(256)',
         # ריק ברשומות קיימות, ולכן הן נקראות כממתינות ולא כנדחות
         'rejected_at': 'TIMESTAMP',
+        # שיוך לקבוצה, והקבוצה שהמשתמש מדריך. ריק בשתיהן ברשומות קיימות
+        'group_id': 'INTEGER',
+        'leads_group_id': 'INTEGER',
     },
     'vesetot': {
         # רשומות קיימות מקבלות NULL, והקוד מתייחס אליו כאל False

@@ -23,7 +23,11 @@ def create_app():
     login_manager.login_view = 'auth.login'
 
     with app.app_context():
-        from models import User
+        from models import User, MINHAG_NAMES, SOURCE_NAMES
+
+        # שמות לתצוגה, לשימוש במסכי ההגדרות, המדריך והניהול
+        app.jinja_env.globals['MINHAG_NAMES'] = MINHAG_NAMES
+        app.jinja_env.globals['SOURCE_NAMES'] = SOURCE_NAMES
 
         @login_manager.user_loader
         def load_user(user_id):

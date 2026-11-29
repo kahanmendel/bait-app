@@ -5,7 +5,8 @@ API לימות המשיח.
 2. Phone Session Token (header X-Session-Token) — אחרי אימות PIN בטלפון
 """
 from flask import Blueprint, jsonify, request
-from models import User, Veeset, VesetKavua, Reminder, PhoneSession
+from models import (User, Veeset, VesetKavua, Reminder, PhoneSession,
+                    MINHAG_FIELDS)
 from logic.calculations import get_all_expected
 from logic.onah import determine_onah_checked
 from logic.recalculate import recalculate_all
@@ -377,9 +378,16 @@ def delete_reminder(user, reminder_id):
 @require_auth
 def get_settings(user):
     """קבלת הגדרות נוכחיות"""
+    # המנהגים הם הערך האפקטיבי אחרי ההורשה. sources אומר מאיפה כל אחד
+    # הגיע, ו-can_edit_minhagim אם המשתמשת רשאית לשנות אותם בעצמה
     return jsonify({
         'name': user.name,
         'location': user.location_name,
+        'community': user.community.name if user.community else None,
+        'group': user.group.name if user.group else None,
+        'can_edit_minhagim': user.can_edit_minhagim,
+        'minhagim': user.minhagim(),
+        'sources': {f: user.minhag_with_source(f)[1] for f in MINHAG_FIELDS},
         'minhag_yemei_sfira': user.minhag_yemei_sfira,
         'minhag_or_zarua': user.minhag_or_zarua,
         'minhag_shmirah_kefulah': user.minhag_shmirah_kefulah,
@@ -412,19 +420,37 @@ def change_pin(user):
 @api_bp.route('/settings/minhag', methods=['PUT'])
 @require_auth
 def update_minhag(user):
-    """עדכון מנהגים"""
-    data = request.get_json() or {}
+    """
+    עדכון החרגות המנהגים האישיות.
 
-    if 'minhag_yemei_sfira' in data:
-        user.minhag_yemei_sfira = data['minhag_yemei_sfira']
-    if 'minhag_or_zarua' in data:
-        user.minhag_or_zarua = bool(data['minhag_or_zarua'])
-    if 'minhag_shmirah_kefulah' in data:
-        user.minhag_shmirah_kefulah = bool(data['minhag_shmirah_kefulah'])
-    if 'minhag_tikou' in data:
-        user.minhag_tikou = bool(data['minhag_tikou'])
-    if 'minhag_haflagah_aruka' in data:
-        user.minhag_haflagah_aruka = bool(data['minhag_haflagah_aruka'])
+    null בשדה מנקה את ההחרגה, וההגדרה חוזרת לירושה מהקבוצה ומהקהילה.
+    בקהילה סגורה רק המדריך קובע, ולכן הבקשה נדחית ב-403.
+    """
+    if not user.can_edit_minhagim:
+        return jsonify({
+            'success': False,
+            'message': 'המנהגים נקבעים על ידי המדריך של הקבוצה',
+            'community': user.community.name if user.community else None,
+        }), 403
+
+    data = request.get_json() or {}
+    updated = []
+    for field in MINHAG_FIELDS:
+        if field not in data:
+            continue
+        raw = data[field]
+        if raw is None:
+            value = None
+        elif field == 'minhag_yemei_sfira':
+            if raw not in ('ashkenaz', 'beit_yosef'):
+                return jsonify({'success': False,
+                                'message': f'ערך לא תקין ל-{field}'}), 400
+            value = raw
+        else:
+            value = bool(raw)
+        setattr(user, field + '_override', value)
+        updated.append(field)
 
     db.session.commit()
-    return jsonify({'success': True, 'message': 'מנהגים עודכנו'})
+    return jsonify({'success': True, 'message': 'מנהגים עודכנו',
+                    'updated': updated, 'minhagim': user.minhagim()})

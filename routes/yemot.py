@@ -29,7 +29,7 @@ from flask import Blueprint, Response, request, current_app
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
-from models import User, Veeset, Reminder, normalize_phone
+from models import (User, Veeset, Reminder, SOURCE_NAMES, normalize_phone)
 from logic import yemot as y
 from logic.calculations import hdate_str
 from logic.expected import get_user_expected
@@ -68,7 +68,7 @@ REMINDER_TITLES = {
 }
 
 # הקשה -> (שדה במודל, שם להקראה)
-MINHAG_FIELDS = {
+MINHAG_KEYS = {
     '3': ('minhag_or_zarua', 'אור זרוע'),
     '4': ('minhag_shmirah_kefulah', 'שמירה כפולה'),
     '5': ('minhag_tikou', 'תיקו'),
@@ -532,7 +532,7 @@ def _flow_settings(user, phone, values):
         parts = [y.t('לשמיעת ההגדרות הנוכחיות הקישי 1'),
                  y.t('לשינוי הקוד האישי הקישי 2')]
         parts += [y.t(f'למנהג {name} הקישי {key}')
-                  for key, (_, name) in MINHAG_FIELDS.items()]
+                  for key, (_, name) in MINHAG_KEYS.items()]
         parts += [y.t('לימי הספירה הקישי 7'),
                   y.t('לשעות לפני תזכורת הקישי 8')]
         return y.read(y.msgs(*parts), 'set_menu', max_digits=1, min_digits=1,
@@ -542,7 +542,7 @@ def _flow_settings(user, phone, values):
         return _say_settings(user)
     if choice == '2':
         return _flow_change_pin(user, phone, values)
-    if choice in MINHAG_FIELDS:
+    if choice in MINHAG_KEYS:
         return _flow_toggle_minhag(user, choice, values)
     if choice == '7':
         return _flow_sfira(user, values)
@@ -553,8 +553,11 @@ def _flow_settings(user, phone, values):
 
 def _say_settings(user):
     parts = [y.t('ההגדרות הנוכחיות')]
-    for field, name in MINHAG_FIELDS.values():
-        parts.append(y.t(f'מנהג {name} {_on_off(getattr(user, field))}'))
+    if user.group:
+        parts.append(y.t(f'קבוצה {user.group.name} בקהילה {user.community.name}'))
+    for field, name in MINHAG_KEYS.values():
+        value, source = user.minhag_with_source(field)
+        parts.append(y.t(f'מנהג {name} {_on_off(value)} לפי {SOURCE_NAMES[source]}'))
     parts += [
         y.t('ימי הספירה'),
         y.n(user.yemei_sfira_days),
@@ -599,22 +602,43 @@ def _flow_change_pin(user, phone, values):
 
 
 def _flow_toggle_minhag(user, choice, values):
-    field, name = MINHAG_FIELDS[choice]
+    field, name = MINHAG_KEYS[choice]
+
+    # בקהילה סגורה רק המדריך קובע מנהגים
+    if not user.can_edit_minhagim:
+        value, source = user.minhag_with_source(field)
+        return _end(y.t(f'מנהג {name} {_on_off(value)} לפי {SOURCE_NAMES[source]}'),
+                    y.t('בקהילה סגורה המנהגים נקבעים על ידי המדריך'),
+                    y.t('לשינוי יש לפנות אליו'))
+
     answer = _value(values, 'set_value')
     if not answer:
         return y.read(
-            y.msgs(y.t(f'מנהג {name} כעת {_on_off(getattr(user, field))}'),
+            y.msgs(y.t(f'מנהג {name} כעת {_on_off(user.minhag(field))}'),
                    y.t('להפעלה הקישי 1'),
-                   y.t('לביטול הקישי 2')),
-            'set_value', max_digits=1, min_digits=1, digits_allowed=[1, 2],
+                   y.t('לביטול הקישי 2'),
+                   y.t('לחזרה להגדרת הקבוצה הקישי 3')),
+            'set_value', max_digits=1, min_digits=1, digits_allowed=[1, 2, 3],
         )
 
-    setattr(user, field, answer == '1')
+    if answer == '3':
+        setattr(user, field + '_override', None)
+        db.session.commit()
+        value, source = user.minhag_with_source(field)
+        return _end(y.t(f'מנהג {name} חזר להגדרת הקבוצה'),
+                    y.t(f'וכעת הוא {_on_off(value)}'))
+
+    setattr(user, field + '_override', answer == '1')
     db.session.commit()
     return _end(y.t(f'מנהג {name} {_on_off(answer == "1")}'))
 
 
 def _flow_sfira(user, values):
+    if not user.can_edit_minhagim:
+        return _end(y.t('ימי הספירה'), y.n(user.yemei_sfira_days),
+                    y.t('ימים, לפי הגדרת הקבוצה'),
+                    y.t('לשינוי יש לפנות למדריך'))
+
     answer = _value(values, 'set_sfira')
     if not answer:
         return y.read(
@@ -625,7 +649,8 @@ def _flow_sfira(user, values):
             'set_sfira', max_digits=1, min_digits=1, digits_allowed=[1, 2],
         )
 
-    user.minhag_yemei_sfira = 'ashkenaz' if answer == '1' else 'beit_yosef'
+    user.minhag_yemei_sfira_override = ('ashkenaz' if answer == '1'
+                                       else 'beit_yosef')
     db.session.commit()
     return _end(y.t('ימי הספירה עודכנו ל'), y.n(user.yemei_sfira_days),
                 y.t('ימים'))

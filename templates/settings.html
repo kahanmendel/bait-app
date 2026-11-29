@@ -76,31 +76,80 @@
         <hr style="margin:24px 0;">
         <h3 style="margin-bottom:12px;color:#2c3e50;">⚙️ מנהגים</h3>
 
-        <div class="form-group" style="background:#f8f9fa;padding:12px;border-radius:8px;margin-bottom:8px;">
-            <label>
-                <input type="checkbox" name="minhag_or_zarua"
-                    {% if current_user.minhag_or_zarua %}checked{% endif %}>
-                <strong>עונת האור זרוע</strong>
-            </label>
-            <p style="font-size:12px;color:#666;margin-top:4px;">שמירת העונה שלפני כל יום פרישה</p>
+{% if current_user.group %}
+        <div style="background:#eef5fb;border:1px solid #aed0ea;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px;">
+            קהילה: <strong>{{ current_user.community.name }}</strong>
+            ({{ current_user.community.mode_label }})
+            &nbsp;|&nbsp; קבוצה: <strong>{{ current_user.group.name }}</strong>
+            {% if not current_user.can_edit_minhagim %}
+            <div style="color:#c0392b;margin-top:6px;">
+                בקהילה סגורה המנהגים נקבעים על ידי המדריך. לשינוי או להחרגה אישית יש לפנות אליו.
+            </div>
+            {% else %}
+            <div style="color:#555;margin-top:6px;">
+                בקהילה פתוחה הגדרות הקבוצה הן ברירת מחדל, ואפשר לחרוג מהן כאן.
+            </div>
+            {% endif %}
         </div>
-
-        <div class="form-group" style="background:#f8f9fa;padding:12px;border-radius:8px;margin-bottom:8px;">
-            <label>
-                <input type="checkbox" name="minhag_shmirah_kefulah"
-                    {% if current_user.minhag_shmirah_kefulah %}checked{% endif %}>
-                <strong>שמירה כפולה</strong>
-            </label>
-            <p style="font-size:12px;color:#666;margin-top:4px;">אם ראתה באותו יום צפוי — שומרת שוב לחודש הבא / הפלגה הבאה</p>
+{% else %}
+        <div style="background:#f8f9fa;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px;color:#555;">
+            אינך משויכת לקהילה, ולכן המנהגים כאן אישיים לחלוטין.
         </div>
+{% endif %}
 
+{% macro minhag_row(field, title, desc) %}
+{% set value, source = current_user.minhag_with_source(field) %}
+{% set inherited, inherited_source = current_user.inherited_minhag_with_source(field) %}
         <div class="form-group" style="background:#f8f9fa;padding:12px;border-radius:8px;margin-bottom:8px;">
-            <label>
-                <input type="checkbox" name="minhag_tikou"
-                    {% if current_user.minhag_tikou %}checked{% endif %}>
-                <strong>מנהג "תיקו" בוסת קבועה</strong>
-            </label>
-            <p style="font-size:12px;color:#666;margin-top:4px;">אם ראתה לפני הקבועה וזה המשיך לתוך יום הקבועה — לא סופר כביטול ולא כפספוס</p>
+            <strong>{{ title }}</strong>
+            {% if source != 'user' %}
+            <span style="font-size:11px;background:#dfe6e9;color:#555;padding:2px 8px;border-radius:10px;">{{ SOURCE_NAMES[source] }}</span>
+            {% else %}
+            <span style="font-size:11px;background:#ffeaa7;color:#6b5900;padding:2px 8px;border-radius:10px;">החרגה אישית</span>
+            {% endif %}
+            <p style="font-size:12px;color:#666;margin-top:4px;">{{ desc }}</p>
+            {% if current_user.can_edit_minhagim %}
+            <select name="{{ field }}" style="margin-top:4px;">
+                <option value="inherit" {% if source != 'user' %}selected{% endif %}>
+                    לפי {{ SOURCE_NAMES[inherited_source] }} — {{ 'מופעל' if inherited else 'מבוטל' }}
+                </option>
+                <option value="1" {% if source == 'user' and value %}selected{% endif %}>מופעל</option>
+                <option value="0" {% if source == 'user' and not value %}selected{% endif %}>מבוטל</option>
+            </select>
+            {% else %}
+            <div style="margin-top:4px;font-weight:bold;color:{{ '#27ae60' if value else '#999' }};">
+                {{ 'מופעל' if value else 'מבוטל' }}
+            </div>
+            {% endif %}
+        </div>
+{% endmacro %}
+
+{{ minhag_row('minhag_or_zarua', 'עונת האור זרוע', 'שמירת העונה שלפני כל יום פרישה') }}
+{{ minhag_row('minhag_shmirah_kefulah', 'שמירה כפולה', 'אם ראתה באותו יום צפוי — שומרת שוב לחודש הבא או להפלגה הבאה') }}
+{{ minhag_row('minhag_tikou', 'מנהג תיקו בוסת קבועה', 'אם ראתה לפני הקבועה וזה המשיך לתוך יום הקבועה — לא נחשב פספוס') }}
+{{ minhag_row('minhag_haflagah_aruka', 'הפלגה ארוכה', 'שמירה גם על ההפלגה הארוכה הקודמת, כשהיא ארוכה מהאחרונה') }}
+
+{% set sfira_value, sfira_source = current_user.minhag_with_source('minhag_yemei_sfira') %}
+{% set sfira_inherited, sfira_inherited_source = current_user.inherited_minhag_with_source('minhag_yemei_sfira') %}
+        <div class="form-group" style="background:#f8f9fa;padding:12px;border-radius:8px;margin-bottom:8px;">
+            <strong>ימי הספירה עד הפסק טהרה</strong>
+            {% if sfira_source != 'user' %}
+            <span style="font-size:11px;background:#dfe6e9;color:#555;padding:2px 8px;border-radius:10px;">{{ SOURCE_NAMES[sfira_source] }}</span>
+            {% else %}
+            <span style="font-size:11px;background:#ffeaa7;color:#6b5900;padding:2px 8px;border-radius:10px;">החרגה אישית</span>
+            {% endif %}
+            <p style="font-size:12px;color:#666;margin-top:4px;">אשכנז 5 ימים, בית יוסף 4 ימים. קובע את היום המוקדם להפסק טהרה.</p>
+            {% if current_user.can_edit_minhagim %}
+            <select name="minhag_yemei_sfira" style="margin-top:4px;">
+                <option value="inherit" {% if sfira_source != 'user' %}selected{% endif %}>
+                    לפי {{ SOURCE_NAMES[sfira_inherited_source] }} — {{ '5 ימים' if sfira_inherited == 'ashkenaz' else '4 ימים' }}
+                </option>
+                <option value="ashkenaz" {% if sfira_source == 'user' and sfira_value == 'ashkenaz' %}selected{% endif %}>5 ימים (אשכנז)</option>
+                <option value="beit_yosef" {% if sfira_source == 'user' and sfira_value == 'beit_yosef' %}selected{% endif %}>4 ימים (בית יוסף)</option>
+            </select>
+            {% else %}
+            <div style="margin-top:4px;font-weight:bold;">{{ '5 ימים' if sfira_value == 'ashkenaz' else '4 ימים' }}</div>
+            {% endif %}
         </div>
 
         <hr style="margin:24px 0;">
