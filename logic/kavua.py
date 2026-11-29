@@ -1,6 +1,8 @@
 from hdate import HebrewDate
 from datetime import timedelta, date
 
+from logic.hebrew import next_month_same_day_gdate
+
 
 def check_kavua(vesetot_list: list) -> dict | None:
     if len(vesetot_list) < 3:
@@ -27,18 +29,14 @@ def check_kavua(vesetot_list: list) -> dict | None:
     return None
 
 
-def _next_hebrew_month_date(g_date: date, target_day: int):
-    hd = HebrewDate.from_gdate(g_date)
-    next_d = g_date + timedelta(days=29)
-    hd_next = HebrewDate.from_gdate(next_d)
-    if hd_next.month == hd.month:
-        next_d += timedelta(days=2)
-        hd_next = HebrewDate.from_gdate(next_d)
-    try:
-        target = HebrewDate(hd_next.year, hd_next.month, target_day)
-        return target.to_gdate()
-    except Exception:
-        return None
+def _next_hebrew_month_date(g_date: date, target_day: int) -> date:
+    """
+    היום target_day בחודש העברי הבא, כתאריך לועזי.
+
+    מחזיר תמיד תאריך. הגרסה הקודמת החזירה None כשלא היה ל' בחודש הבא, וזה
+    עצר את לולאת העקירה באמצע ובלע את הבדיקה.
+    """
+    return next_month_same_day_gdate(g_date, target_day)
 
 
 def _check_tikou(expected_date: date, vesetot_list: list) -> bool:
@@ -88,7 +86,7 @@ def should_cancel_kavua(kavua_record, vesetot_list: list, user) -> bool:
             expected_date = _next_hebrew_month_date(
                 current_date, kavua_record.hebrew_day_of_month)
 
-            if expected_date is None or expected_date > today:
+            if expected_date > today:
                 break
 
             saw_exact = any(
@@ -162,8 +160,6 @@ def get_kavua_expected(kavua_record, last_veeset) -> dict | None:
     if kavua_record.type == 'yom_hachodesh':
         expected_date = _next_hebrew_month_date(
             last_veeset.gregorian_date, kavua_record.hebrew_day_of_month)
-        if not expected_date:
-            return None
         return {
             'type': 'kavua_yom_hachodesh',
             'gregorian_date': expected_date,

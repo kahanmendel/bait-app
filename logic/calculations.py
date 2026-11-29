@@ -1,6 +1,8 @@
 from datetime import date, timedelta
 from hdate import HebrewDate
 
+from logic.hebrew import next_month_same_day_gdate
+
 def hdate_str(g_date):
     hd = HebrewDate.from_gdate(g_date)
     return f'{hd.day} {hd.month} {hd.year}'
@@ -16,18 +18,12 @@ def calc_onah_beinonit(last_veeset) -> dict:
     }
 
 def calc_yom_hachodesh(last_veeset) -> dict:
-    hd_last = HebrewDate.from_gdate(last_veeset.gregorian_date)
-    day = hd_last.day
-    next_month = last_veeset.gregorian_date + timedelta(days=29)
-    hd_next = HebrewDate.from_gdate(next_month)
-    if hd_next.month == hd_last.month:
-        next_month += timedelta(days=2)
-        hd_next = HebrewDate.from_gdate(next_month)
-    try:
-        target = HebrewDate(hd_next.year, hd_next.month, day)
-        expected_date = target.to_gdate()
-    except Exception:
-        expected_date = next_month
+    """
+    אותו יום בחודש העברי הבא. ראייה בל' בחודש שאחריו חסר מקבלת את א' של
+    החודש שאחרי החסר — ראה logic/hebrew.py.
+    """
+    day = HebrewDate.from_gdate(last_veeset.gregorian_date).day
+    expected_date = next_month_same_day_gdate(last_veeset.gregorian_date, day)
     return {
         'type': 'yom_hachodesh',
         'gregorian_date': expected_date,
