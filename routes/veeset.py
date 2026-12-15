@@ -5,6 +5,8 @@ from models import Veeset
 from logic.onah import determine_onah_checked
 from logic.tvila import calc_earliest_hefsek, calc_tvila
 from logic.recalculate import recalculate_all
+from logic.sighting import (FutureDurationError, hefsek_still_valid,
+                            resolve_duration)
 from hdate import HebrewDate
 from datetime import date
 
@@ -25,6 +27,14 @@ def add_veeset():
         duration = int(request.form.get('duration_days', 1))
         notes = request.form.get('notes', '')
         g_date = date.fromisoformat(date_str)
+
+        # אורך ראייה ידוע רק בדיעבד, ולכן היום האחרון שלו אינו יכול להיות עתידי
+        try:
+            duration, _ = resolve_duration(g_date, duration)
+        except FutureDurationError as error:
+            flash(f'{error}. אפשר לעדכן את האורך אחרי שהימים יעברו', 'danger')
+            return render_template('add_veeset.html')
+
         onah, onah_times = determine_onah_checked(time_str, g_date, current_user)
 
         v = Veeset(
@@ -67,6 +77,20 @@ def edit_veeset(veeset_id):
         duration = int(request.form.get('duration_days', 1))
         notes = request.form.get('notes', '')
         g_date = date.fromisoformat(date_str)
+
+        # הפסק שכבר נרשם שייך לתאריך הראייה שעליו נעשה. שינוי שעה, אורך או
+        # הערה אינו נוגע בו, ורק שינוי התאריך מנתק אותו
+        keep_hefsek = hefsek_still_valid(v, g_date)
+        try:
+            duration, capped = resolve_duration(
+                g_date, duration, v.hefsek_date if keep_hefsek else None)
+        except FutureDurationError as error:
+            flash(f'{error}. אפשר לעדכן את האורך אחרי שהימים יעברו', 'danger')
+            return render_template('edit_veeset.html', veeset=v)
+        if capped == 'hefsek':
+            flash(f'אורך הראייה קוצר ל-{duration} ימים לפי ההפסק שנרשם '
+                  f'ב-{v.hefsek_date:%d/%m/%Y} — ההפסק הוא הקובע', 'info')
+
         onah, onah_times = determine_onah_checked(time_str, g_date, current_user)
 
         v.gregorian_date = g_date
@@ -77,11 +101,13 @@ def edit_veeset(veeset_id):
         v.hebrew_date_str = _hebrew_str(g_date)
         v.duration_days = duration
         v.notes = notes
-        # איפוס הפסק טהרה אם התאריך השתנה
-        v.hefsek_date = None
-        v.hefsek_time = None
-        v.shiva_nekiim_start = None
-        v.tvila_date = None
+        if not keep_hefsek:
+            # הגרסה הקודמת איפסה בכל שמירה, גם כשרק השעה או ההערה השתנו,
+            # ולכן עריכה כלשהי מחקה הפסק טהרה שכבר נרשם
+            v.hefsek_date = None
+            v.hefsek_time = None
+            v.shiva_nekiim_start = None
+            v.tvila_date = None
         db.session.commit()
 
         messages = recalculate_all(current_user.id)
@@ -122,6 +148,16 @@ def end_veeset(veeset_id):
         if duration < 1:
             flash('תאריך סיום לא יכול להיות לפני תאריך התחלה', 'danger')
             return render_template('end_veeset.html', veeset=v)
+
+        try:
+            duration, capped = resolve_duration(
+                v.gregorian_date, duration, v.hefsek_date)
+        except FutureDurationError as error:
+            flash(f'{error}. אי אפשר לדווח על סיום ראייה בתאריך עתידי', 'danger')
+            return render_template('end_veeset.html', veeset=v)
+        if capped == 'hefsek':
+            flash(f'תאריך הסיום קוצר לפי ההפסק שנרשם '
+                  f'ב-{v.hefsek_date:%d/%m/%Y} — ההפסק הוא הקובע', 'info')
 
         end_onah, end_times = determine_onah_checked(
             end_time_str, end_date, current_user)

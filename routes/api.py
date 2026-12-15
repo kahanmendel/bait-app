@@ -10,6 +10,8 @@ from models import (User, Veeset, VesetKavua, Reminder, PhoneSession,
 from logic.calculations import get_all_expected
 from logic.onah import determine_onah_checked
 from logic.recalculate import recalculate_all
+from logic.sighting import (FutureDurationError, hefsek_still_valid,
+                            resolve_duration)
 from extensions import db
 from hdate import HebrewDate
 from datetime import date, datetime, timedelta
@@ -160,6 +162,11 @@ def add_veeset(user):
     # שעה — ברירת מחדל עכשיו
     time_str = data.get('time', datetime.now().strftime('%H:%M'))
 
+    try:
+        duration, _ = resolve_duration(g_date, data.get('duration_days', 1))
+    except FutureDurationError as error:
+        return jsonify({'success': False, 'message': str(error)}), 400
+
     onah, onah_times = determine_onah_checked(time_str, g_date, user)
     hebrew_str = _hdate_str(g_date)
 
@@ -169,7 +176,7 @@ def add_veeset(user):
         time_of_sighting=time_str,
         onah=onah,
         hebrew_date_str=hebrew_str,
-        duration_days=data.get('duration_days', 1),
+        duration_days=duration,
         onah_needs_review=not onah_times.reliable,
         notes=data.get('notes', 'דיווח מטלפון')
     )
@@ -222,9 +229,26 @@ def edit_veeset(user, veeset_id):
 
     data = request.get_json() or {}
 
+    # הפסק שכבר נרשם שייך לתאריך הראייה שעליו נעשה
+    new_start = (date.fromisoformat(data['gregorian_date'])
+                 if 'gregorian_date' in data else v.gregorian_date)
+    keep_hefsek = hefsek_still_valid(v, new_start)
+
+    try:
+        duration, capped = resolve_duration(
+            new_start, data.get('duration_days', v.duration_days),
+            v.hefsek_date if keep_hefsek else None)
+    except FutureDurationError as error:
+        return jsonify({'success': False, 'message': str(error)}), 400
+
     if 'gregorian_date' in data:
-        v.gregorian_date = date.fromisoformat(data['gregorian_date'])
+        v.gregorian_date = new_start
         v.hebrew_date_str = _hdate_str(v.gregorian_date)
+        if not keep_hefsek:
+            v.hefsek_date = None
+            v.hefsek_time = None
+            v.shiva_nekiim_start = None
+            v.tvila_date = None
 
     if 'time' in data:
         v.time_of_sighting = data['time']
@@ -232,8 +256,7 @@ def edit_veeset(user, veeset_id):
             data['time'], v.gregorian_date, user)
         v.onah_needs_review = not onah_times.reliable
 
-    if 'duration_days' in data:
-        v.duration_days = int(data['duration_days'])
+    v.duration_days = duration
 
     if 'notes' in data:
         v.notes = data['notes']
