@@ -92,6 +92,10 @@ class LeaderGroup(db.Model, MinhagHolder):
     """
     __tablename__ = 'leader_groups'
     id = db.Column(db.Integer, primary_key=True)
+    # קוד ההצטרפות שהמשתמשת מקישה בכניסה הראשונה. ספרות בלבד, כי מקישים
+    # אותו על לוח מקשים של טלפון. הייחודיות נאכפת ביצירה ולא במסד, כי
+    # עמודה שנוספת לטבלה קיימת אינה יכולה לקבל אילוץ unique בדיעבד.
+    join_code = db.Column(db.String(12), index=True)
     community_id = db.Column(db.Integer, db.ForeignKey('communities.id'),
                              nullable=False)
     name = db.Column(db.String(100), nullable=False)
@@ -120,6 +124,9 @@ class User(UserMixin, db.Model):
     # אדמין
     is_approved = db.Column(db.Boolean, default=False)
     is_admin = db.Column(db.Boolean, default=False)
+    # נדלק כשהמשתמשת נכנסת עם קוד שנחשב קל. אי אפשר לבדוק קוד שמור כי הוא
+    # מוצפן, ולכן הסימון נקבע ברגע הכניסה. הוא אינו חוסם דבר ומשמש לדוח בלבד
+    pin_is_weak = db.Column(db.Boolean, default=False)
     # חותמת דחייה. is_approved נשאר השער בכל הכניסות, והשדה הזה רק מבדיל
     # בין חשבון שעדיין לא אושר לבין חשבון שנדחה — שני מצבים שעד כה נראו זהים
     rejected_at = db.Column(db.DateTime)
@@ -403,6 +410,22 @@ class VesetKavua(db.Model):
     onah = db.Column(db.String(10))
     active = db.Column(db.Boolean, default=True)
     established_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+def generate_join_code(length=6):
+    """
+    קוד הצטרפות חדש שאינו בשימוש.
+
+    ספרות בלבד, ולא מתחיל באפס כדי שלא ייבלע בהקראה או בהקלדה. הקוד לבדו
+    אינו מאשר חשבון — הוא רק משייך לקבוצה, והאישור נשאר שלב נפרד.
+    """
+    from secrets import choice
+    for _ in range(50):
+        code = choice('123456789') + ''.join(
+            choice('0123456789') for _ in range(length - 1))
+        if not LeaderGroup.query.filter_by(join_code=code).first():
+            return code
+    raise RuntimeError('לא נמצא קוד הצטרפות פנוי')
 
 
 class Reminder(db.Model):

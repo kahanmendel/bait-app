@@ -53,8 +53,21 @@
         <hr style="margin:24px 0;">
         <h3 style="margin-bottom:12px;color:#2c3e50;">📍 מיקום ושעות</h3>
         <div class="form-group">
-            <label>שם עיר</label>
-            <input type="text" name="location_name" value="{{ current_user.location_name or 'ירושלים' }}">
+            <label>עיר</label>
+            <select name="city">
+                {% set current_key = city_key %}
+                {% for key, name, lat, lon, press in cities %}
+                <option value="{{ key }}" {% if key == current_key %}selected{% endif %}>{{ name }}</option>
+                {% endfor %}
+                <option value="" {% if not current_key %}selected{% endif %}>
+                    אחר — {{ current_user.location_name or 'ירושלים' }}
+                </option>
+            </select>
+            <small style="color:#666;">
+                העיר קובעת את שעות הנץ והשקיעה, ולכן את העונה של כל ראייה.
+                ההפרש בין צפון הארץ לדרומה הוא כמה דקות, ומספיק כדי להפוך
+                עונה בראייה שקרובה לשקיעה.
+            </small>
         </div>
         <div class="form-group">
             <label>

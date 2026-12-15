@@ -221,15 +221,18 @@ assert dashboard.status_code == 200, dashboard.status_code
 assert 'ימי פרישה' in dashboard.get_data(as_text=True)
 print('--- dashboard renders --- ok')
 
+check('weak pin rejected', call(client, pin='1234', menu='6', set_menu='2',
+                               set_pin='1111'),
+      ['נפוץ מדי', 'הקוד לא שונה'])
 check('pin mismatch', call(client, pin='1234', menu='6', set_menu='2',
-                           set_pin='5555', set_pin2='6666'),
+                           set_pin='7391', set_pin2='8264'),
       ['אינם זהים', 'הקוד לא שונה'])
 check('pin changed', call(client, pin='1234', menu='6', set_menu='2',
-                          set_pin='5555', set_pin2='5555'),
+                          set_pin='7391', set_pin2='7391'),
       ['הקוד עודכן'])
 with app.app_context():
-    assert User.query.filter_by(phone=PHONE).one().check_pin_for(PHONE, '5555')
+    assert User.query.filter_by(phone=PHONE).one().check_pin_for(PHONE, '7391')
     print('  ok  pin changed by phone')
-PIN = '5555'
+PIN = '7391'
 
 print('\n\nALL YEMOT TESTS PASSED')

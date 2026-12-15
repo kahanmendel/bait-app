@@ -15,13 +15,37 @@ ADDED_COLUMNS = {
         'rejected_at': 'TIMESTAMP',
         # שיוך לקבוצה, והקבוצה שהמשתמש מדריך. ריק בשתיהן ברשומות קיימות
         'group_id': 'INTEGER',
+        'pin_is_weak': 'BOOLEAN',
         'leads_group_id': 'INTEGER',
+    },
+    'leader_groups': {
+        # ריק בקבוצות שנוצרו לפני הקוד, ו-ensure_join_codes ממלא אותן
+        'join_code': 'VARCHAR(12)',
     },
     'vesetot': {
         # רשומות קיימות מקבלות NULL, והקוד מתייחס אליו כאל False
         'onah_needs_review': 'BOOLEAN',
     },
 }
+
+
+def ensure_join_codes(db):
+    """
+    משלים קוד הצטרפות לקבוצות שנוצרו לפניו. מחזיר כמה נוספו.
+
+    רץ בעליית השרת אחרי ensure_schema. בטוח לחזרה — קבוצה שכבר יש לה קוד
+    מדולגת.
+    """
+    from models import LeaderGroup, generate_join_code
+
+    added = 0
+    for group in LeaderGroup.query.filter(
+            (LeaderGroup.join_code.is_(None)) | (LeaderGroup.join_code == '')).all():
+        group.join_code = generate_join_code()
+        added += 1
+    if added:
+        db.session.commit()
+    return added
 
 
 def ensure_schema(db):

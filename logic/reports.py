@@ -67,6 +67,8 @@ def _describe(user, stats, index):
     if user.status == 'rejected':
         lines.append(f'   נדחה: {_datetime(user.rejected_at)}')
     lines.append(f'   ראיות: {info["count"]}   אחרונה: {_date(info["last"])}')
+    if user.pin_is_weak:
+        lines.append('   ⚠️ נכנסה עם קוד אישי קל')
     if info['review'] == 1:
         lines.append('   ⚠️ ראייה אחת דורשת אימות עונה')
     elif info['review']:

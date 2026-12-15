@@ -1,7 +1,9 @@
 from flask import Blueprint, render_template, redirect, url_for, request, flash
 from flask_login import login_user, logout_user, login_required
 from extensions import db
-from models import User, SUPER_ADMIN_PHONE, normalize_phone
+from models import User, LeaderGroup, SUPER_ADMIN_PHONE, normalize_phone
+from logic import locations
+from logic.pins import note_strength, validate_pin
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -24,6 +26,8 @@ def login():
                     flash('החשבון ממתין לאישור מנהל. נסה שוב מאוחר יותר.',
                           'danger')
                 return render_template('login.html')
+            if note_strength(user, pin, phone):
+                db.session.commit()
             login_user(user)
             return redirect(url_for('dashboard.index'))
 
@@ -34,27 +38,45 @@ def login():
 @auth_bp.route('/register', methods=['GET', 'POST'])
 def register():
     if request.method == 'POST':
-        phone = request.form['phone'].strip().replace('-', '').replace(' ', '')
+        phone = normalize_phone(request.form['phone'])
         pin = request.form['pin'].strip()
         name = request.form.get('name', '').strip()
+        join_code = (request.form.get('join_code') or '').strip()
+        city = (request.form.get('city') or '').strip()
 
-        if len(pin) < 4:
-            flash('PIN חייב להיות לפחות 4 ספרות', 'danger')
-            return render_template('register.html')
+        valid, reason = validate_pin(pin, phone)
+        if not valid:
+            flash(reason, 'danger')
+            return render_template('register.html', cities=locations.CITIES)
 
         if User.query.filter_by(phone=phone).first():
             flash('מספר טלפון כבר רשום במערכת', 'danger')
-            return render_template('register.html')
+            return render_template('register.html', cities=locations.CITIES)
 
         # Super Admin — מאושר אוטומטית
         is_super = phone == SUPER_ADMIN_PHONE
+
+        # קוד ההצטרפות משייך לקבוצה בלבד. האישור נשאר שלב נפרד
+        group = None
+        if join_code:
+            group = LeaderGroup.query.filter_by(join_code=join_code,
+                                                active=True).first()
+            if group is None:
+                flash('קוד ההצטרפות אינו מוכר', 'danger')
+                return render_template('register.html', cities=locations.CITIES)
+        elif not is_super:
+            flash('נא להקיש את קוד ההצטרפות שקיבלת מהמדריך', 'danger')
+            return render_template('register.html', cities=locations.CITIES)
+
         user = User(
             phone=phone,
             name=name,
+            group_id=group.id if group else None,
             is_approved=is_super,
             is_admin=is_super
         )
         user.set_pin(pin)
+        locations.apply_to(user, city)
         db.session.add(user)
         db.session.commit()
 
@@ -66,7 +88,7 @@ def register():
             flash('נרשמת בהצלחה! החשבון ממתין לאישור מנהל.', 'info')
             return redirect(url_for('auth.login'))
 
-    return render_template('register.html')
+    return render_template('register.html', cities=locations.CITIES)
 
 
 @auth_bp.route('/logout')

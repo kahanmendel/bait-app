@@ -29,11 +29,14 @@ from flask import Blueprint, Response, request, current_app
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
-from models import (User, Veeset, Reminder, MINHAG_DEFAULTS,
+from models import (User, Veeset, Reminder, LeaderGroup, MINHAG_DEFAULTS,
                     SOURCE_NAMES, normalize_phone)
 from logic import yemot as y
 from logic.expected import get_user_expected
+from logic import locations
+from logic.locations import PHONE_CHOICES
 from logic.onah import determine_onah_checked, hebrew_anchor_date
+from logic.pins import note_strength, validate_pin
 from logic.recalculate import recalculate_all
 
 yemot_bp = Blueprint('yemot', __name__)
@@ -218,6 +221,9 @@ def yemot_gateway():
     if not user.check_pin_for(phone, pin):
         return _reply(_end(y.t('הקוד שהוקש שגוי')))
 
+    if note_strength(user, pin, phone):
+        db.session.commit()
+
     # ===== שלב 2: מדריך? תפריט ניהול הקבוצה =====
     if user.is_leader:
         answer = _flow_leader(user, values)
@@ -283,11 +289,29 @@ def _end(*messages):
 
 
 # ===== הרשמה טלפונית =====
+#
+# ארבעה שלבים: קוד הצטרפות לקבוצה, עיר, קוד אישי, ואישור הקוד. החשבון נוצר
+# לא מאושר — קוד ההצטרפות משייך לקבוצה בלבד ואינו מאשר כניסה, והאישור
+# נשאר שלב נפרד ב-approve_account. אין הענקת הרשאות ניהול דרך הטלפון, כי
+# מזהה מתקשר ניתן לזיוף.
+
+
+def _register_city_menu(*messages):
+    parts = list(messages) + [y.t('נא לבחור את העיר שלך')]
+    parts += [y.t(f'ל{name} הקישי {press}')
+              for press, (_, name) in sorted(PHONE_CHOICES.items())]
+    parts.append(y.t('לעיר אחרת הקישי 9, ואפשר לבחור אותה אחר כך באתר'))
+    return y.read(y.msgs(*parts), 'reg_city', max_digits=1, min_digits=1,
+                  digits_allowed=sorted(PHONE_CHOICES) + ['9'])
+
 
 def _flow_register(phone, values):
     """
-    הרשמה למספר שאינו מוכר. החשבון נוצר לא מאושר, והמנהל מאשר אותו במסך
-    הניהול. אין הענקת הרשאות ניהול דרך הטלפון, כי מזהה מתקשר ניתן לזיוף.
+    הרשמה למספר שאינו מוכר.
+
+    העיר נבחרת כבר כאן ולא נשארת על ברירת מחדל, כי היא קובעת את הנץ ואת
+    השקיעה, ולכן את העונה. ההפרש בין צפון הארץ לדרומה הוא כמה דקות — מספיק
+    כדי להפוך עונה בראייה שקרובה לשקיעה.
     """
     if not phone:
         return _end(y.t('לא ניתן לזהות את המספר שממנו התקשרת'),
@@ -304,25 +328,64 @@ def _flow_register(phone, values):
     if start != '1':
         return _end(y.t('להתראות'))
 
-    pin = _value(values, 'reg_pin')
-    if not pin:
+    # ===== קוד ההצטרפות לקבוצה =====
+    raw_code = _value(values, 'reg_code')
+    if not raw_code:
         return y.read(
-            y.t('נא לבחור קוד אישי בן ארבע עד שמונה ספרות ולסיים בסולמית'),
+            y.msgs(y.t('נא להקיש את קוד ההצטרפות שקיבלת מהמדריך'),
+                   y.t('ולסיים בסולמית')),
+            'reg_code', max_digits=12, min_digits=4,
+        )
+
+    group = LeaderGroup.query.filter_by(
+        join_code=_digits(raw_code), active=True).first()
+    if group is None:
+        return _end(y.t('קוד ההצטרפות אינו מוכר'),
+                    y.t('נא לבדוק אותו מול המדריך ולהתקשר שוב'))
+
+    # ===== העיר =====
+    city_key = _value(values, 'reg_city')
+    if not city_key:
+        return _register_city_menu(
+            y.t(f'מצטרפת לקבוצה {group.name} בקהילה {group.community.name}'))
+
+    # ===== הקוד האישי, עם ניסיון שני =====
+    chosen = _value(values, 'reg_pin')
+    if not chosen:
+        return y.read(
+            y.msgs(y.t('נא לבחור קוד אישי בן ארבע עד שמונה ספרות'),
+                   y.t('הקוד לא יכול להיות ספרות עוקבות או אותה ספרה'),
+                   y.t('ולסיים בסולמית')),
             'reg_pin', max_digits=8, min_digits=4,
         )
 
-    confirm = _value(values, 'reg_pin2')
+    valid, reason = validate_pin(chosen, phone)
+    if not valid:
+        second = _value(values, 'reg_pin_2nd')
+        if not second:
+            return y.read(
+                y.msgs(y.t(reason), y.t('נא לבחור קוד אחר ולסיים בסולמית')),
+                'reg_pin_2nd', max_digits=8, min_digits=4,
+            )
+        valid, reason = validate_pin(second, phone)
+        if not valid:
+            return _end(y.t(reason), y.t('נא להתקשר שוב ולבחור קוד אחר'))
+        chosen = second
+
+    confirm = _value(values, 'reg_pin_confirm')
     if not confirm:
         return y.read(
             y.t('נא להקיש שוב את אותו קוד ולסיים בסולמית'),
-            'reg_pin2', max_digits=8, min_digits=4,
+            'reg_pin_confirm', max_digits=8, min_digits=4,
         )
-
-    if confirm != pin:
+    if confirm != chosen:
         return _end(y.t('הקודים שהוקשו אינם זהים'), y.t('נא להתקשר שוב'))
 
-    user = User(phone=phone, is_approved=False)
-    user.set_pin(pin)
+    # ===== יצירת החשבון =====
+    user = User(phone=phone, group_id=group.id, is_approved=False)
+    user.set_pin(chosen)
+    if city_key != '9':
+        locations.apply_to(user, PHONE_CHOICES[city_key][0])
     db.session.add(user)
     try:
         db.session.commit()
@@ -331,11 +394,15 @@ def _flow_register(phone, values):
         db.session.rollback()
         return _end(y.t('המספר כבר רשום במערכת'))
 
-    return _end(
-        y.t('נרשמת בהצלחה'),
-        y.t('החשבון ממתין לאישור המנהל'),
-        y.t('לאחר האישור אפשר להתקשר שוב ולהזדהות בקוד שבחרת'),
-    )
+    parts = [y.t('נרשמת בהצלחה'),
+             y.t(f'לקבוצה {group.name}')]
+    if city_key == '9':
+        parts.append(y.t('את העיר אפשר לבחור באתר, וזה משפיע על חישוב העונה'))
+    else:
+        parts.append(y.t(f'העיר שנבחרה {user.location_name}'))
+    parts += [y.t('החשבון ממתין לאישור'),
+              y.t('לאחר האישור אפשר להתקשר שוב ולהזדהות בקוד שבחרת')]
+    return _end(*parts)
 
 
 # ===== 1 — דיווח ראייה חדשה =====
@@ -597,6 +664,11 @@ def _flow_change_pin(user, phone, values):
             y.t('נא להקיש קוד חדש בן ארבע עד שמונה ספרות ולסיים בסולמית'),
             'set_pin', max_digits=8, min_digits=4,
         )
+
+    valid, reason = validate_pin(new_pin, phone)
+    if not valid:
+        return _end(y.t(reason), y.t('הקוד לא שונה'),
+                    y.t('נא להתקשר שוב ולבחור קוד אחר'))
 
     confirm = _value(values, 'set_pin2')
     if not confirm:

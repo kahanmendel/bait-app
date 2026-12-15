@@ -10,7 +10,7 @@ from flask_login import login_required, current_user
 
 from extensions import db
 from models import (User, Community, LeaderGroup, MINHAG_FIELDS,
-                    normalize_phone)
+                    generate_join_code, normalize_phone)
 from logic.minhagim import apply_minhag_form
 
 communities_bp = Blueprint('communities', __name__)
@@ -104,6 +104,7 @@ def create_group():
 
     group = LeaderGroup(
         community_id=community.id, name=name,
+        join_code=generate_join_code(),
         notes=(request.form.get('notes') or '').strip() or None,
     )
     db.session.add(group)
@@ -130,6 +131,19 @@ def update_group(group_id):
     apply_minhag_form(group, request.form)
     db.session.commit()
     flash(f'הקבוצה {group.name} עודכנה', 'success')
+    return redirect(url_for('communities.index'))
+
+
+@communities_bp.route('/admin/groups/<int:group_id>/code', methods=['POST'])
+@login_required
+@admin_required
+def regenerate_code(group_id):
+    """קוד הצטרפות חדש לקבוצה. הקוד הישן מפסיק לעבוד מיד."""
+    group = LeaderGroup.query.get_or_404(group_id)
+    group.join_code = generate_join_code()
+    db.session.commit()
+    flash(f'קוד חדש לקבוצה {group.name}: {group.join_code}. '
+          'הקוד הקודם אינו עובד יותר', 'success')
     return redirect(url_for('communities.index'))
 
 

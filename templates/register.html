@@ -14,10 +14,29 @@
                    style="direction:ltr;text-align:right;">
         </div>
         <div class="form-group">
+            <label>קוד הצטרפות</label>
+            <input type="text" name="join_code" required placeholder="הקוד שקיבלת מהמדריך"
+                   inputmode="numeric" style="direction:ltr;text-align:right;">
+            <small style="color:#666;">הקוד משייך אותך לקבוצה. אם אין לך קוד, יש לפנות למדריך הקבוצה.</small>
+        </div>
+        <div class="form-group">
+            <label>עיר</label>
+            <select name="city" required>
+                <option value="">בחרי עיר…</option>
+                {% for key, name, lat, lon, press in cities %}
+                <option value="{{ key }}">{{ name }}</option>
+                {% endfor %}
+            </select>
+            <small style="color:#666;">העיר קובעת את שעות הנץ והשקיעה, ולכן את העונה של כל ראייה. אפשר לשנות אותה אחר כך בהגדרות.</small>
+        </div>
+        <div class="form-group">
             <label>קוד PIN (4-8 ספרות)</label>
             <input type="password" name="pin" required placeholder="בחר PIN סודי"
                    maxlength="8" minlength="4" inputmode="numeric">
-            <small style="color:#666;">PIN זה ישמש לכניסה ולאימות מול ימות המשיח</small>
+            <small style="color:#666;">
+                משמש לכניסה לאתר ולזיהוי בטלפון. לא ספרות עוקבות (1234),
+                לא אותה ספרה (1111), ולא סוף מספר הטלפון.
+            </small>
         </div>
         <button class="btn btn-primary" style="width:100%">הרשמה</button>
     </form>

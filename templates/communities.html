@@ -6,6 +6,11 @@
 <div class="card">
     <h2 style="margin-bottom:8px;">🏘️ קהילות וקבוצות</h2>
     <p style="font-size:13px;color:#666;margin-bottom:16px;">
+        לכל קבוצה <strong>קוד הצטרפות</strong> שהמשתמשת מקישה בכניסה הראשונה,
+        באתר או בטלפון. הקוד משייך אותה לקבוצה בלבד — <strong>האישור נשאר שלב
+        נפרד</strong>, כאן במסך הניהול.
+    </p>
+    <p style="font-size:13px;color:#666;margin-bottom:16px;">
         המנהגים יורשים בשרשרת: <strong>החרגה אישית → קבוצה → קהילה → ברירת מחדל</strong>.
         חוליה שבה כתוב "אין דעה" מעבירה את ההחלטה לחוליה שמעליה.
         בקהילה <strong>סגורה</strong> רק המדריך קובע; בקהילה <strong>פתוחה</strong> המשתמשת רשאית לחרוג בעצמה.
@@ -71,7 +76,9 @@
                 <div style="flex:1;"><label style="font-size:12px;">הערה</label><input type="text" name="notes" value="{{ group.notes or '' }}"></div>
             </div>
             <div style="font-size:12px;color:#666;margin:8px 0;">
-                {{ group.members|length }} משתמשות
+                קוד הצטרפות:
+                <strong style="font-family:monospace;font-size:15px;letter-spacing:1px;color:#2c3e50;">{{ group.join_code or '—' }}</strong>
+                &nbsp;|&nbsp; {{ group.members|length }} משתמשות
                 {% if group.leaders %}
                 &nbsp;|&nbsp; מדריך: {% for l in group.leaders %}<strong>{{ l.name or l.phone }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}
                 {% else %}
@@ -86,6 +93,10 @@
                 {% endfor %}
             </div>
             <button class="btn btn-primary" style="margin-top:10px;font-size:12px;padding:6px 12px;">שמור קבוצה</button>
+        </form>
+        <form method="POST" action="/admin/groups/{{ group.id }}/code" style="display:inline;"
+              onsubmit="return confirm('הקוד הקודם יפסיק לעבוד. להחליף?')">
+            <button class="btn" style="background:#95a5a6;color:white;font-size:12px;padding:6px 12px;">קוד חדש</button>
         </form>
 
         {% if group.members %}

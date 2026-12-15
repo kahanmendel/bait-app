@@ -10,6 +10,7 @@ from models import (User, Veeset, VesetKavua, Reminder, PhoneSession,
 from logic.calculations import get_all_expected
 from logic.onah import determine_onah_checked
 from logic.recalculate import recalculate_all
+from logic.pins import validate_pin
 from logic.sighting import (FutureDurationError, hefsek_still_valid,
                             resolve_duration)
 from extensions import db
@@ -421,8 +422,9 @@ def change_pin(user):
     if not user.check_pin(old_pin):
         return jsonify({'success': False, 'message': 'PIN ישן שגוי'}), 401
 
-    if len(new_pin) < 4:
-        return jsonify({'success': False, 'message': 'PIN חייב להיות לפחות 4 ספרות'}), 400
+    valid, reason = validate_pin(new_pin, user.phone)
+    if not valid:
+        return jsonify({'success': False, 'message': reason}), 400
 
     user.set_pin(new_pin)
     db.session.commit()
