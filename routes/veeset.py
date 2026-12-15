@@ -7,15 +7,9 @@ from logic.tvila import calc_earliest_hefsek, calc_tvila
 from logic.recalculate import recalculate_all
 from logic.sighting import (FutureDurationError, hefsek_still_valid,
                             resolve_duration)
-from hdate import HebrewDate
 from datetime import date
 
 veeset_bp = Blueprint('veeset', __name__)
-
-
-def _hebrew_str(g_date):
-    hd = HebrewDate.from_gdate(g_date)
-    return f'{hd.day} {hd.month} {hd.year}'
 
 
 @veeset_bp.route('/add_veeset', methods=['GET', 'POST'])
@@ -42,7 +36,6 @@ def add_veeset():
             gregorian_date=g_date,
             time_of_sighting=time_str,
             onah=onah,
-            hebrew_date_str=_hebrew_str(g_date),
             duration_days=duration,
             onah_needs_review=not onah_times.reliable,
             notes=notes
@@ -98,7 +91,6 @@ def edit_veeset(veeset_id):
         v.onah = onah
         # שמירה ידנית מנקה את הסימון אם הפעם היו זמנים מדויקים
         v.onah_needs_review = not onah_times.reliable
-        v.hebrew_date_str = _hebrew_str(g_date)
         v.duration_days = duration
         v.notes = notes
         if not keep_hefsek:

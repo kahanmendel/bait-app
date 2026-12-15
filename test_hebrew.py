@@ -23,8 +23,16 @@ def ok(label):
 
 
 class V:
+    """ראייה ביום — העוגן העברי שלה הוא התאריך הלועזי עצמו."""
+
     def __init__(self, d, onah='yom', dur=1):
         self.gregorian_date, self.onah, self.duration_days = d, onah, dur
+        self.time_of_sighting = '10:00'
+        self.hebrew_anchor = d
+
+    @property
+    def hebrew_date(self):
+        return HebrewDate.from_gdate(self.hebrew_anchor)
 
 
 class K:

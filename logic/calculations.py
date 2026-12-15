@@ -1,3 +1,12 @@
+"""
+חישוב ימי הפרישה.
+
+**כל חשבון כאן יוצא מ-veeset.hebrew_anchor ולא מ-gregorian_date.** היום
+העברי מתחיל בשקיעה, ולכן ראייה שאחרי השקיעה שייכת ליום העברי הבא, והעוגן
+הוא התאריך הלועזי שהתאריך העברי שלו הוא התאריך העברי של הראייה. התאריכים
+שמוחזרים כאן הם עוגנים באותו מובן, ולכן הקראה והצגה שלהם כתאריך עברי
+נכונות ישירות.
+"""
 from datetime import date, timedelta
 from hdate import HebrewDate
 
@@ -8,7 +17,8 @@ def hdate_str(g_date):
     return f'{hd.day} {hd.month} {hd.year}'
 
 def calc_onah_beinonit(last_veeset) -> dict:
-    expected_date = last_veeset.gregorian_date + timedelta(days=29)
+    """יום 30 מהיום העברי של הראייה, ועד בכלל."""
+    expected_date = last_veeset.hebrew_anchor + timedelta(days=29)
     return {
         'type': 'onah_beinonit',
         'gregorian_date': expected_date,
@@ -22,8 +32,8 @@ def calc_yom_hachodesh(last_veeset) -> dict:
     אותו יום בחודש העברי הבא. ראייה בל' בחודש שאחריו חסר מקבלת את א' של
     החודש שאחרי החסר — ראה logic/hebrew.py.
     """
-    day = HebrewDate.from_gdate(last_veeset.gregorian_date).day
-    expected_date = next_month_same_day_gdate(last_veeset.gregorian_date, day)
+    day = last_veeset.hebrew_date.day
+    expected_date = next_month_same_day_gdate(last_veeset.hebrew_anchor, day)
     return {
         'type': 'yom_hachodesh',
         'gregorian_date': expected_date,
@@ -41,8 +51,9 @@ def calc_haflagah(prev_veeset, last_veeset, user=None,
     if not prev_veeset:
         return []
 
-    delta = (last_veeset.gregorian_date - prev_veeset.gregorian_date).days + 1
-    expected_date = last_veeset.gregorian_date + timedelta(days=delta - 1)
+    # ההפלגה נמנית בימים עבריים, ולכן בין העוגנים
+    delta = (last_veeset.hebrew_anchor - prev_veeset.hebrew_anchor).days + 1
+    expected_date = last_veeset.hebrew_anchor + timedelta(days=delta - 1)
 
     results = [{
         'type': 'haflagah',
@@ -60,9 +71,9 @@ def calc_haflagah(prev_veeset, last_veeset, user=None,
         if idx is not None and idx >= 2:
             prev2 = all_vesetot[idx - 2]
             prev1 = all_vesetot[idx - 1]
-            old_delta = (prev1.gregorian_date - prev2.gregorian_date).days + 1
+            old_delta = (prev1.hebrew_anchor - prev2.hebrew_anchor).days + 1
             if old_delta > delta:
-                old_expected = last_veeset.gregorian_date + timedelta(days=old_delta - 1)
+                old_expected = last_veeset.hebrew_anchor + timedelta(days=old_delta - 1)
                 results.append({
                     'type': 'haflagah',
                     'gregorian_date': old_expected,
@@ -74,14 +85,24 @@ def calc_haflagah(prev_veeset, last_veeset, user=None,
     return results
 
 def get_or_zarua(expected: dict) -> dict:
-    if expected['onah'] == 'layla':
-        return {**expected, 'onah': 'yom',
+    """
+    העונה שלפני עונת החשש.
+
+    היום העברי מתחיל בלילה ואחריו היום, ולכן בתוך אותו יום עברי הלילה קודם
+    ליום. העונה שלפני עונת יום היא ליל אותו יום עברי, והעונה שלפני עונת
+    לילה היא יום היום העברי הקודם.
+
+    עד שהוזז היום העברי, החשבון כאן נעשה בתאריכים לועזיים, שבהם היום קודם
+    ללילה — ולכן הכיוון היה הפוך.
+    """
+    if expected['onah'] == 'yom':
+        return {**expected, 'onah': 'layla',
                 'label': f'אור זרוע ({expected["label"]})', 'type': 'or_zarua'}
-    else:
-        prev_date = expected['gregorian_date'] - timedelta(days=1)
-        return {**expected, 'gregorian_date': prev_date,
-                'hebrew_date': hdate_str(prev_date), 'onah': 'layla',
-                'label': f'אור זרוע ({expected["label"]})', 'type': 'or_zarua'}
+
+    prev_date = expected['gregorian_date'] - timedelta(days=1)
+    return {**expected, 'gregorian_date': prev_date,
+            'hebrew_date': hdate_str(prev_date), 'onah': 'yom',
+            'label': f'אור זרוע ({expected["label"]})', 'type': 'or_zarua'}
 
 def get_all_expected(user, vesetot_list: list) -> list:
     if not vesetot_list:

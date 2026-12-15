@@ -18,15 +18,17 @@ def calc_earliest_hefsek(veeset, user) -> dict:
     בית יוסף: יום 4
     """
     days = user.yemei_sfira_days  # 4 או 5
-    by_count = veeset.gregorian_date + timedelta(days=days - 1)
+    # הספירה יוצאת מהיום העברי של הראייה: ראייה שאחרי השקיעה שייכת ליום
+    # הבא, ולכן יום 1 שלה מאוחר ביום
+    start = veeset.hebrew_anchor
+    by_count = start + timedelta(days=days - 1)
 
     # הפסק טהרה הוא הבדיקה שמאשרת שהראייה פסקה, ולכן אינו יכול לקדום
     # לסופה. עד כאן duration_days לא נכנס לחישוב כלל, והמסך אישר הפסק
     # בתוך הראייה — ראייה של שבעה ימים קיבלה הפסק יומיים לפני שהסתיימה.
     # מה שעדיין פתוח לפסק הוא מאיזה יום מתחילה הספירה בראייה שבלילה,
     # ולא העובדה שאין הפסק לפני סוף הראייה.
-    last_day = veeset.gregorian_date + timedelta(
-        days=max(veeset.duration_days or 1, 1) - 1)
+    last_day = start + timedelta(days=max(veeset.duration_days or 1, 1) - 1)
     hefsek_date = max(by_count, last_day)
     delayed_by_duration = hefsek_date > by_count
 

@@ -9,7 +9,8 @@ def check_kavua(vesetot_list: list) -> dict | None:
         return None
 
     last3 = vesetot_list[-3:]
-    days = [HebrewDate.from_gdate(v.gregorian_date).day for v in last3]
+    # היום בחודש נלקח מהעוגן, כי ראייה שאחרי השקיעה שייכת ליום העברי הבא
+    days = [v.hebrew_date.day for v in last3]
     onahs = [v.onah for v in last3]
     if len(set(days)) == 1 and len(set(onahs)) == 1:
         return {
@@ -19,7 +20,7 @@ def check_kavua(vesetot_list: list) -> dict | None:
 
     if len(vesetot_list) >= 4:
         last4 = vesetot_list[-4:]
-        haflagot = [(last4[i].gregorian_date - last4[i-1].gregorian_date).days + 1
+        haflagot = [(last4[i].hebrew_anchor - last4[i-1].hebrew_anchor).days + 1
                     for i in range(1, 4)]
         if len(set(haflagot)) == 1 and len(set([v.onah for v in last4[1:]])) == 1:
             return {
@@ -40,9 +41,11 @@ def _next_hebrew_month_date(g_date: date, target_day: int) -> date:
 
 
 def _check_tikou(expected_date: date, vesetot_list: list) -> bool:
+    """ראתה לפני היום הצפוי, והראייה נמשכה לתוכו."""
     for v in vesetot_list:
-        if v.gregorian_date < expected_date:
-            end_date = v.gregorian_date + timedelta(days=v.duration_days - 1)
+        if v.hebrew_anchor < expected_date:
+            end_date = v.hebrew_anchor + timedelta(
+                days=max(v.duration_days or 1, 1) - 1)
             if end_date >= expected_date:
                 return True
     return False
@@ -51,8 +54,8 @@ def _check_tikou(expected_date: date, vesetot_list: list) -> bool:
 def _check_haflagah_ketana(expected_date: date, last_veeset_date: date,
                             vesetot_list: list, kavua_days: int) -> bool:
     for v in vesetot_list:
-        if last_veeset_date < v.gregorian_date < expected_date:
-            delta = (expected_date - v.gregorian_date).days + 1
+        if last_veeset_date < v.hebrew_anchor < expected_date:
+            delta = (expected_date - v.hebrew_anchor).days + 1
             if delta < kavua_days:
                 return True
     return False
@@ -90,7 +93,7 @@ def should_cancel_kavua(kavua_record, vesetot_list: list, user) -> bool:
                 break
 
             saw_exact = any(
-                v.gregorian_date == expected_date and v.onah == kavua_record.onah
+                v.hebrew_anchor == expected_date and v.onah == kavua_record.onah
                 for v in vesetot_list)
 
             if saw_exact:
@@ -110,7 +113,7 @@ def should_cancel_kavua(kavua_record, vesetot_list: list, user) -> bool:
     elif kavua_record.type == 'haflagah':
         # הפלגה: צריך לפחות 3 ווסתות אחרי הקבועה
         vesetot_after = [v for v in vesetot_list
-                         if v.gregorian_date > established]
+                         if v.hebrew_anchor > established]
 
         if len(vesetot_after) < 3:
             return False  # אין מספיק ווסתות לבדוק
@@ -121,13 +124,13 @@ def should_cancel_kavua(kavua_record, vesetot_list: list, user) -> bool:
             if i == 0:
                 prev_date = established
             else:
-                prev_date = vesetot_after[i-1].gregorian_date
+                prev_date = vesetot_after[i-1].hebrew_anchor
 
-            actual_haflagah = (v.gregorian_date - prev_date).days + 1
+            actual_haflagah = (v.hebrew_anchor - prev_date).days + 1
             expected_date = prev_date + timedelta(days=kavua_record.haflagah_days - 1)
 
             # ראתה בדיוק ביום הצפוי + אותה עונה
-            saw_exact = (v.gregorian_date == expected_date and
+            saw_exact = (v.hebrew_anchor == expected_date and
                          v.onah == kavua_record.onah)
 
             if saw_exact:
@@ -159,7 +162,7 @@ def get_kavua_expected(kavua_record, last_veeset) -> dict | None:
 
     if kavua_record.type == 'yom_hachodesh':
         expected_date = _next_hebrew_month_date(
-            last_veeset.gregorian_date, kavua_record.hebrew_day_of_month)
+            last_veeset.hebrew_anchor, kavua_record.hebrew_day_of_month)
         return {
             'type': 'kavua_yom_hachodesh',
             'gregorian_date': expected_date,
@@ -169,7 +172,7 @@ def get_kavua_expected(kavua_record, last_veeset) -> dict | None:
         }
 
     elif kavua_record.type == 'haflagah':
-        expected_date = last_veeset.gregorian_date + timedelta(
+        expected_date = last_veeset.hebrew_anchor + timedelta(
             days=kavua_record.haflagah_days - 1)
         return {
             'type': 'kavua_haflagah',

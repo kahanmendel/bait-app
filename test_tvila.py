@@ -36,9 +36,17 @@ class FakeUser:
 
 
 class FakeVeeset:
-    def __init__(self, g_date, duration=1):
+    """
+    ראייה לבדיקה. after_sunset=True מדמה ראייה שאחרי השקיעה, שהיום העברי
+    שלה הוא הבא — וממנו מתחילה ספירת הימים עד ההפסק.
+    """
+
+    def __init__(self, g_date, duration=1, after_sunset=False):
         self.gregorian_date = g_date
         self.duration_days = duration
+        self.time_of_sighting = '21:00' if after_sunset else '10:00'
+        self.hebrew_anchor = (g_date + timedelta(days=1) if after_sunset
+                              else g_date)
 
 
 print('=== ספירת הימים עד ההפסק ===')
@@ -79,6 +87,30 @@ for broken in (None, 0):
     veeset.duration_days = broken
     assert calc_earliest_hefsek(veeset, FakeUser(5))['hefsek_date'] == date(2026, 11, 5)
 ok('duration_days ריק או אפס נקרא כיום אחד ואינו מפיל את החישוב')
+
+
+print('\n=== ראייה אחרי השקיעה מאחרת את ההפסק ביום ===')
+
+day_sighting = calc_earliest_hefsek(
+    FakeVeeset(date(2026, 11, 1)), FakeUser(5))
+night_sighting = calc_earliest_hefsek(
+    FakeVeeset(date(2026, 11, 1), after_sunset=True), FakeUser(5))
+
+assert day_sighting['hefsek_date'] == date(2026, 11, 5)
+assert night_sighting['hefsek_date'] == date(2026, 11, 6)
+assert (night_sighting['hefsek_date'] - day_sighting['hefsek_date']).days == 1
+ok('ראייה ב-10:00 -> הפסק 05/11, ראייה ב-21:00 באותו יום -> הפסק 06/11')
+
+# והראייה עצמה לא זזה, רק היום העברי שלה
+assert night_sighting['hefsek_date'] == date(2026, 11, 1) + timedelta(days=5)
+ok('הספירה יוצאת מהיום העברי של הראייה, לא מהתאריך הלועזי שלה')
+
+# גם הרצפה של סוף הראייה נמדדת מהיום העברי
+long_night = calc_earliest_hefsek(
+    FakeVeeset(date(2026, 11, 1), duration=7, after_sunset=True), FakeUser(5))
+assert long_night['hefsek_date'] == date(2026, 11, 8), long_night['hefsek_date']
+assert long_night['delayed_by_duration']
+ok('ראייה ארוכה שבלילה — גם סוף הראייה נמנה מהיום העברי')
 
 
 print('\n=== שבעה נקיים ומועד הטבילה ===')

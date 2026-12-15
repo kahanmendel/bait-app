@@ -12,7 +12,7 @@
 שים לב: עונת לילה שייכת ליום העברי הבא. ההזזה הזאת אינה מיושמת בחישובים
 כרגע — ראה README.
 """
-from datetime import date, time
+from datetime import date, time, timedelta
 
 from logic.alerts import send_alert
 from logic.zmanim import (
@@ -52,8 +52,11 @@ def user_sun_times(user, d: date):
     זמנים ידניים פגומים אינם מושתקים: נשלחת התראה, החישוב המקומי משמש
     כגיבוי מספרי, והתוצאה מסומנת כבלתי אמינה כי אינה מה שהמשתמשת ביקשה.
     """
+    lat = getattr(user, 'location_lat', None)
+    lon = getattr(user, 'location_lon', None)
+
     if getattr(user, 'use_auto_times', True):
-        return get_sun_times(user.location_lat, user.location_lon, d)
+        return get_sun_times(lat, lon, d)
 
     try:
         return custom_sun_times(user)
@@ -68,8 +71,36 @@ def user_sun_times(user, d: date):
             'כדורשת אימות.',
             key=f'custom_times_invalid:{getattr(user, "id", "?")}',
         )
-        return get_sun_times(user.location_lat, user.location_lon, d)\
+        return get_sun_times(lat, lon, d)\
             ._replace(source='computed_instead_of_custom', reliable=False)
+
+
+def is_after_sunset(sighting_time: str, sighting_date: date, user) -> bool:
+    """
+    האם השעה היא אחרי השקיעה של אותו יום לועזי.
+
+    עונת לילה פרוסה על שני תאריכים לועזיים: מהשקיעה ועד חצות שייכת ליום
+    הלועזי הזה, ומחצות ועד הנץ ליום שאחריו. רק החלק הראשון הוא שמזיז את
+    היום העברי קדימה.
+    """
+    hour, minute = (int(part) for part in sighting_time.split(':'))
+    return time(hour, minute) >= user_sun_times(user, sighting_date).shkia
+
+
+def hebrew_anchor_date(sighting_time: str, sighting_date: date, user) -> date:
+    """
+    התאריך הלועזי שהתאריך העברי שלו הוא התאריך העברי של הראייה.
+
+    היום העברי מתחיל בשקיעה, ולכן ראייה אחרי השקיעה שייכת ליום העברי הבא.
+    ראייה לפני הנץ שייכת ליום העברי שכבר התחיל בשקיעה הקודמת, כלומר לאותו
+    תאריך עברי כמו היום הלועזי שבו היא נרשמה — ולכן אינה מזיזה דבר.
+
+    כל חשבון שנעשה בימים עבריים — יום החודש, זיהוי וסת קבועה, ספירת הימים
+    עד ההפסק — צריך לצאת מהתאריך הזה ולא מהתאריך הלועזי של הראייה.
+    """
+    if is_after_sunset(sighting_time, sighting_date, user):
+        return sighting_date + timedelta(days=1)
+    return sighting_date
 
 
 def determine_onah_checked(sighting_time: str, sighting_date: date, user):

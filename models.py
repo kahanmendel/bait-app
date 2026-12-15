@@ -315,7 +315,8 @@ class Veeset(db.Model):
     gregorian_date = db.Column(db.Date, nullable=False)
     time_of_sighting = db.Column(db.String(5), nullable=False)
     onah = db.Column(db.String(10), nullable=False)
-    hebrew_date_str = db.Column(db.String(50))
+    # נגזר מהעוגן ואינו נקרא מהעמודה. העמודה נשארת כדי שלא תידרש מיגרציה
+    hebrew_date_str_stored = db.Column('hebrew_date_str', db.String(50))
     duration_days = db.Column(db.Integer, default=1)
     # True כשהעונה נקבעה בלי זמני הנץ ושקיעה אמינים, ולכן דורשת אימות ידני
     onah_needs_review = db.Column(db.Boolean, default=False)
@@ -329,6 +330,36 @@ class Veeset(db.Model):
     shiva_nekiim_start_stored = db.Column('shiva_nekiim_start', db.Date)
     tvila_date_stored = db.Column('tvila_date', db.Date)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    @property
+    def hebrew_anchor(self):
+        """
+        התאריך הלועזי שהתאריך העברי שלו הוא התאריך העברי של הראייה.
+
+        ראייה אחרי השקיעה שייכת ליום העברי הבא, ולכן כל חשבון בימים עבריים
+        — יום החודש, זיהוי וסת קבועה, ספירת הימים עד ההפסק — יוצא מכאן ולא
+        מ-gregorian_date. ראה logic/onah.hebrew_anchor_date.
+        """
+        from logic.onah import hebrew_anchor_date
+        return hebrew_anchor_date(self.time_of_sighting, self.gregorian_date,
+                                  self.user)
+
+    @property
+    def hebrew_date_str(self):
+        """התאריך העברי ההלכתי של הראייה, כמחרוזת."""
+        from logic.calculations import hdate_str
+        return hdate_str(self.hebrew_anchor)
+
+    @property
+    def hebrew_date(self):
+        """התאריך העברי ההלכתי של הראייה, כאובייקט."""
+        from hdate import HebrewDate
+        return HebrewDate.from_gdate(self.hebrew_anchor)
+
+    @property
+    def shifted_to_next_day(self):
+        """האם הראייה נרשמה אחרי השקיעה ולכן הוזזה ליום העברי הבא."""
+        return self.hebrew_anchor != self.gregorian_date
 
     def _tvila(self):
         """החישוב הנגזר מיום ההפסק, או None אם לא נרשם הפסק."""

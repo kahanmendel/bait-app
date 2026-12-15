@@ -32,9 +32,8 @@ from extensions import db
 from models import (User, Veeset, Reminder, MINHAG_DEFAULTS,
                     SOURCE_NAMES, normalize_phone)
 from logic import yemot as y
-from logic.calculations import hdate_str
 from logic.expected import get_user_expected
-from logic.onah import determine_onah_checked
+from logic.onah import determine_onah_checked, hebrew_anchor_date
 from logic.recalculate import recalculate_all
 
 yemot_bp = Blueprint('yemot', __name__)
@@ -383,13 +382,16 @@ def _flow_report(user, values):
         return _end(y.t('השעה שהוקשה אינה תקינה'))
 
     onah, onah_times = determine_onah_checked(time_str, g_date, user)
+    # התאריך העברי שמוקרא הוא של היום העברי שאליו הראייה שייכת: אחרי
+    # השקיעה זה היום הבא
+    anchor = hebrew_anchor_date(time_str, g_date, user)
 
     confirm = _value(values, 'rep_confirm')
     if not confirm:
         return y.read(
             y.msgs(
                 y.t('הראייה תירשם בתאריך'),
-                y.h_date(g_date),
+                y.h_date(anchor),
                 y.t('בשעה'),
                 _say_time(time_str),
                 y.t(_onah_name(onah)),
@@ -407,7 +409,6 @@ def _flow_report(user, values):
         gregorian_date=g_date,
         time_of_sighting=time_str,
         onah=onah,
-        hebrew_date_str=hdate_str(g_date),
         duration_days=1,
         onah_needs_review=not onah_times.reliable,
         notes='דיווח טלפוני',
@@ -420,7 +421,7 @@ def _flow_report(user, values):
     except Exception:
         current_app.logger.exception('yemot: recalculate_all failed')
 
-    parts = [y.t('הראייה נרשמה בהצלחה בתאריך'), y.h_date(g_date),
+    parts = [y.t('הראייה נרשמה בהצלחה בתאריך'), y.h_date(anchor),
              y.t(_onah_name(onah))]
     # לא משתיקים חישוב עונה שנעשה בלי זמן מדויק — המתקשרת שומעת זאת,
     # הרשומה מסומנת לאימות, ומנהל המערכת מקבל התראה
@@ -458,7 +459,7 @@ def _flow_last(user):
 
     return _main_menu(
         y.t('הראייה האחרונה נרשמה בתאריך'),
-        y.h_date(veeset.gregorian_date),
+        y.h_date(veeset.hebrew_anchor),
         y.t('בשעה'),
         _say_time(veeset.time_of_sighting),
         y.t(_onah_name(veeset.onah)),

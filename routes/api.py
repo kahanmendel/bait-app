@@ -13,16 +13,10 @@ from logic.recalculate import recalculate_all
 from logic.sighting import (FutureDurationError, hefsek_still_valid,
                             resolve_duration)
 from extensions import db
-from hdate import HebrewDate
 from datetime import date, datetime, timedelta
 from functools import wraps
 
 api_bp = Blueprint('api', __name__)
-
-
-def _hdate_str(g_date):
-    hd = HebrewDate.from_gdate(g_date)
-    return f'{hd.day} {hd.month} {hd.year}'
 
 
 def get_user_from_request():
@@ -168,14 +162,12 @@ def add_veeset(user):
         return jsonify({'success': False, 'message': str(error)}), 400
 
     onah, onah_times = determine_onah_checked(time_str, g_date, user)
-    hebrew_str = _hdate_str(g_date)
 
     v = Veeset(
         user_id=user.id,
         gregorian_date=g_date,
         time_of_sighting=time_str,
         onah=onah,
-        hebrew_date_str=hebrew_str,
         duration_days=duration,
         onah_needs_review=not onah_times.reliable,
         notes=data.get('notes', 'דיווח מטלפון')
@@ -194,9 +186,9 @@ def add_veeset(user):
         'veeset_id': v.id,
         'onah': onah,
         'onah_label': 'יום' if onah == 'yom' else 'לילה',
-        'hebrew_date': hebrew_str,
+        'hebrew_date': v.hebrew_date_str,
         'gregorian_date': g_date.isoformat(),
-        'message': f'ראייה נרשמה בהצלחה — {hebrew_str}, עונת {("יום" if onah == "yom" else "לילה")}'
+        'message': f'ראייה נרשמה בהצלחה — {v.hebrew_date_str}, עונת {("יום" if onah == "yom" else "לילה")}'
     })
 
 
@@ -243,7 +235,6 @@ def edit_veeset(user, veeset_id):
 
     if 'gregorian_date' in data:
         v.gregorian_date = new_start
-        v.hebrew_date_str = _hdate_str(v.gregorian_date)
         if not keep_hefsek:
             v.hefsek_date = None
             v.hefsek_time = None
