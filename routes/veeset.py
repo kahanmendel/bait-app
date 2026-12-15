@@ -102,12 +102,11 @@ def edit_veeset(veeset_id):
         v.duration_days = duration
         v.notes = notes
         if not keep_hefsek:
-            # הגרסה הקודמת איפסה בכל שמירה, גם כשרק השעה או ההערה השתנו,
-            # ולכן עריכה כלשהי מחקה הפסק טהרה שכבר נרשם
+            # ההפסק שייך לתאריך הראייה שעליו נעשה, ולכן שינוי התאריך מנתק
+            # אותו. שבעה נקיים והטבילה נגזרים ממנו ואינם נשמרים, ולכן אין
+            # מה לאפס מלבדו
             v.hefsek_date = None
             v.hefsek_time = None
-            v.shiva_nekiim_start = None
-            v.tvila_date = None
         db.session.commit()
 
         messages = recalculate_all(current_user.id)
@@ -191,11 +190,10 @@ def hefsek(veeset_id):
             flash(f'לא ניתן לעשות הפסק לפני {hefsek_info["hebrew_date"]}', 'danger')
             return render_template('hefsek.html', veeset=v, hefsek_info=hefsek_info)
 
+        # נשמר יום ההפסק בלבד. שבעה נקיים והטבילה נגזרים ממנו בכל קריאה
         tvila_info = calc_tvila(hefsek_date)
         v.hefsek_date = hefsek_date
         v.hefsek_time = hefsek_time_str
-        v.shiva_nekiim_start = tvila_info['shiva_start']
-        v.tvila_date = tvila_info['tvila_date']
         db.session.commit()
 
         flash(f'✅ הפסק טהרה נרשם! {tvila_info["label"]}', 'success')

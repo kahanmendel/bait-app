@@ -46,10 +46,9 @@ def new_veeset(days_ago, duration=1, hefsek_offset=None):
                         time_of_sighting='10:00', onah='yom',
                         duration_days=duration)
         if hefsek_offset is not None:
+            # נשמר יום ההפסק בלבד — שבעה נקיים והטבילה נגזרים ממנו
             veeset.hefsek_date = start + timedelta(days=hefsek_offset)
             veeset.hefsek_time = '18:00'
-            veeset.shiva_nekiim_start = veeset.hefsek_date + timedelta(days=1)
-            veeset.tvila_date = veeset.hefsek_date + timedelta(days=7)
         db.session.add(veeset)
         db.session.commit()
         return veeset.id
@@ -139,6 +138,42 @@ again = load(veeset_id)
 assert again.duration_days == 2
 assert again.hefsek_date == original_hefsek, 'ההפסק נמחק בעריכת אורך'
 ok('שינוי אורך שומר את ההפסק')
+
+
+print('\n=== ז׳ נקיים והטבילה נגזרים, לא נשמרים ===')
+
+with app.app_context():
+    veeset = db.session.get(Veeset, veeset_id)
+    # העמודות הישנות בבסיס הנתונים מקבלות ערך שגוי בכוונה
+    veeset.shiva_nekiim_start_stored = date(2000, 1, 1)
+    veeset.tvila_date_stored = date(2000, 1, 1)
+    db.session.commit()
+
+fresh_read = load(veeset_id)
+assert fresh_read.shiva_nekiim_start == fresh_read.hefsek_date + timedelta(days=1)
+assert fresh_read.tvila_date == fresh_read.hefsek_date + timedelta(days=7)
+assert fresh_read.shiva_nekiim_start.year != 2000
+ok('הערכים מחושבים מיום ההפסק ומתעלמים מהעמודות הישנות')
+
+assert fresh_read.tvila_hebrew and fresh_read.shiva_nekiim_end
+ok(f'וגם ליל {fresh_read.tvila_hebrew} ויום 7 הנקי {fresh_read.shiva_nekiim_end}')
+
+for attribute in ('shiva_nekiim_start', 'tvila_date', 'shiva_nekiim_end',
+                  'tvila_hebrew'):
+    try:
+        setattr(fresh_read, attribute, date(2020, 1, 1))
+        raise AssertionError(f'{attribute} ניתן לכתיבה')
+    except AttributeError:
+        pass
+ok('אי אפשר לכתוב לערך נגזר — אין setter')
+
+with app.app_context():
+    without = Veeset(user_id=user_id, gregorian_date=TODAY - timedelta(days=30),
+                     time_of_sighting='10:00', onah='yom', duration_days=1)
+    db.session.add(without)
+    db.session.commit()
+    assert without.tvila_date is None and without.shiva_nekiim_start is None
+ok('ראייה בלי הפסק מחזירה None ולא נופלת')
 
 
 print('\n=== באתר: ההפסק קוצץ אורך שחורג ממנו ===')

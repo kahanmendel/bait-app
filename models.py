@@ -322,9 +322,44 @@ class Veeset(db.Model):
     notes = db.Column(db.Text)
     hefsek_date = db.Column(db.Date)
     hefsek_time = db.Column(db.String(5))
-    shiva_nekiim_start = db.Column(db.Date)
-    tvila_date = db.Column(db.Date)
+    # שבעה נקיים ויום הטבילה אינם נתונים אלא **נגזרים** מיום ההפסק, ולכן
+    # הם מחושבים מחדש בכל קריאה ואינם נשמרים. העמודות נשארות בבסיס הנתונים
+    # כדי שלא תידרש מיגרציה, והערכים הישנים שבהן אינם נקראים יותר — כך ערך
+    # נגזר אינו יכול להתיישן מול שינוי בחישוב.
+    shiva_nekiim_start_stored = db.Column('shiva_nekiim_start', db.Date)
+    tvila_date_stored = db.Column('tvila_date', db.Date)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def _tvila(self):
+        """החישוב הנגזר מיום ההפסק, או None אם לא נרשם הפסק."""
+        if not self.hefsek_date:
+            return None
+        from logic.tvila import calc_tvila
+        return calc_tvila(self.hefsek_date)
+
+    @property
+    def shiva_nekiim_start(self):
+        """הלילה הראשון של שבעה נקיים — נגזר מיום ההפסק."""
+        info = self._tvila()
+        return info['shiva_start'] if info else None
+
+    @property
+    def shiva_nekiim_end(self):
+        """היום השביעי הנקי."""
+        info = self._tvila()
+        return info['shiva_end'] if info else None
+
+    @property
+    def tvila_date(self):
+        """היום הלועזי שבערבו טובלים — נגזר מיום ההפסק."""
+        info = self._tvila()
+        return info['tvila_date'] if info else None
+
+    @property
+    def tvila_hebrew(self):
+        """היום העברי שמתחיל בערב הטבילה."""
+        info = self._tvila()
+        return info['tvila_hebrew'] if info else None
 
 
 class VesetKavua(db.Model):

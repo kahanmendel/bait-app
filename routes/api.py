@@ -247,8 +247,6 @@ def edit_veeset(user, veeset_id):
         if not keep_hefsek:
             v.hefsek_date = None
             v.hefsek_time = None
-            v.shiva_nekiim_start = None
-            v.tvila_date = None
 
     if 'time' in data:
         v.time_of_sighting = data['time']
