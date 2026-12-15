@@ -1,13 +1,12 @@
 from flask import Blueprint, render_template, redirect, url_for, request, flash
 from flask_login import login_required, current_user
 from extensions import db
-from models import Veeset, VesetKavua
+from models import Veeset
 from logic.onah import determine_onah_checked
-from logic.kavua import check_kavua, should_cancel_kavua
 from logic.tvila import calc_earliest_hefsek, calc_tvila
 from logic.recalculate import recalculate_all
 from hdate import HebrewDate
-from datetime import date, datetime
+from datetime import date
 
 veeset_bp = Blueprint('veeset', __name__)
 
@@ -41,35 +40,12 @@ def add_veeset():
         db.session.add(v)
         db.session.commit()
 
-        all_vesetot = Veeset.query.filter_by(user_id=current_user.id)\
-                          .order_by(Veeset.gregorian_date).all()
-
-        # בדיקת קבועה חדשה
-        kavua = check_kavua(all_vesetot)
-        if kavua:
-            existing = VesetKavua.query.filter_by(
-                user_id=current_user.id, type=kavua['type'], active=True).first()
-            if not existing:
-                new_kavua = VesetKavua(
-                    user_id=current_user.id, type=kavua['type'],
-                    hebrew_day_of_month=kavua.get('hebrew_day'),
-                    haflagah_days=kavua.get('days'),
-                    onah=kavua['onah'], active=True,
-                    established_at=datetime.utcnow())
-                db.session.add(new_kavua)
-                db.session.commit()
-                flash(f'⚠️ {kavua["message"]}', 'kavua')
-
-        # בדיקת ביטול — רק על ווסתות שאחרי כל קבועה
-        active_kavuot = VesetKavua.query.filter_by(
-            user_id=current_user.id, active=True).all()
-        for k in active_kavuot:
-            vesetot_after = [v for v in all_vesetot
-                             if v.gregorian_date > k.established_at.date()]
-            if should_cancel_kavua(k, vesetot_after, current_user):
-                k.active = False
-                db.session.commit()
-                flash('וסת קבועה בוטלה', 'success')
+        # הקבועות נבנות ב-recalculate_all ולא כאן. הגרסה הקודמת שכפלה את
+        # הלוגיקה וקבעה established_at=utcnow, בעוד recalculate_all קובע את
+        # תאריך הראייה שקבעה את הקבועה. should_cancel_kavua מונה חודשים
+        # מהשדה הזה, ולכן אותו דיווח נתן עקירה שונה לפי הערוץ שדרכו הגיע.
+        for message in recalculate_all(current_user.id):
+            flash(f'⚠️ {message}', 'kavua')
 
         hefsek_info = calc_earliest_hefsek(v, current_user)
         flash(f'וסת נוספה — עונת {"יום" if onah == "yom" else "לילה"}', 'success')

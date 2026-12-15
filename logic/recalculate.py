@@ -58,5 +58,17 @@ def recalculate_all(user_id: int):
             k.active = False
             messages.append('וסת קבועה בוטלה לאחר חישוב מחדש')
 
+    # שלב 3: הריון שכבר עקר את הווסתות גובר על הבנייה מחדש.
+    #
+    # הבנייה כאן מתחילה ממחיקת כל הקבועות ויוצרת אותן מהראיות, ואינה יודעת
+    # דבר על הריון. לכן כל עריכה של ראייה החזירה לחיים קבועה שההריון עקר,
+    # בעוד pregnancy_vesetot_cancelled_at ממשיך לסמן שהן מבוטלות.
+    if user.pregnancy_active and user.pregnancy_vesetot_cancelled_at:
+        revived = VesetKavua.query.filter_by(user_id=user_id, active=True).all()
+        for k in revived:
+            k.active = False
+        if revived:
+            messages.append('הווסתות הקבועות נשארות מבוטלות בגלל ההריון')
+
     db.session.commit()
     return messages

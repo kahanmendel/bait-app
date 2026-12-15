@@ -18,7 +18,18 @@ def calc_earliest_hefsek(veeset, user) -> dict:
     בית יוסף: יום 4
     """
     days = user.yemei_sfira_days  # 4 או 5
-    hefsek_date = veeset.gregorian_date + timedelta(days=days - 1)
+    by_count = veeset.gregorian_date + timedelta(days=days - 1)
+
+    # הפסק טהרה הוא הבדיקה שמאשרת שהראייה פסקה, ולכן אינו יכול לקדום
+    # לסופה. עד כאן duration_days לא נכנס לחישוב כלל, והמסך אישר הפסק
+    # בתוך הראייה — ראייה של שבעה ימים קיבלה הפסק יומיים לפני שהסתיימה.
+    # מה שעדיין פתוח לפסק הוא מאיזה יום מתחילה הספירה בראייה שבלילה,
+    # ולא העובדה שאין הפסק לפני סוף הראייה.
+    last_day = veeset.gregorian_date + timedelta(
+        days=max(veeset.duration_days or 1, 1) - 1)
+    hefsek_date = max(by_count, last_day)
+    delayed_by_duration = hefsek_date > by_count
+
     hd = HebrewDate.from_gdate(hefsek_date)
 
     # שעת שקיעה. user_sun_times מכבד זמנים ידניים, מחשב מקומית אחרת,
@@ -26,38 +37,56 @@ def calc_earliest_hefsek(veeset, user) -> dict:
     times = user_sun_times(user, hefsek_date)
     shkia = times.shkia.strftime('%H:%M')
 
+    label = (f'הפסק טהרה ניתן לעשות ביום {hd.day} {hd.month} '
+             f'לפני השקיעה ({shkia})')
+    if delayed_by_duration:
+        label += f', לפי סוף הראייה שנמשכה {veeset.duration_days} ימים'
+
     return {
         'hefsek_date': hefsek_date,
         'hebrew_date': f'{hd.day} {hd.month} {hd.year}',
         'before_shkia': shkia,
         'minhag': 'אשכנזים' if days == 5 else 'בית יוסף',
-        'label': f'הפסק טהרה ניתן לעשות ביום {hd.day} {hd.month} לפני השקיעה ({shkia})'
+        'by_count_date': by_count,
+        'delayed_by_duration': delayed_by_duration,
+        'label': label,
     }
 
 
 def calc_tvila(hefsek_date: date) -> dict:
     """
-    מחשב 7 ימים נקיים ויום טבילה.
-    7 נקיים מתחילים מהלילה שאחרי ההפסק (= הלילה של היום הבא = יום עברי הבא).
-    טבילה = לילה שאחרי יום 7 = יום לועזי 8 אחרי ההפסק.
+    שבעה ימים נקיים ומועד הטבילה.
+
+    הלילה הראשון של השבעה הוא הלילה שאחרי ההפסק, ויום 7 הוא שבעה ימים
+    לועזיים אחרי ההפסק. הטבילה היא בלילה שאחרי יום 7.
+
+    **הלילה הזה נופל בערב של היום הלועזי השביעי, לא השמיני.** היום העברי
+    מתחיל בשקיעה, ולכן ליל י"ח מתחיל בערב של י"ז הלועזי. עד כאן נשמר כאן
+    היום הלועזי השמיני, ולכן תזכורת שהייתה נבנית על השדה הזה הייתה מגיעה
+    יום אחרי הטבילה.
+
+    tvila_date      — היום הלועזי שבערבו טובלים
+    tvila_hebrew    — היום העברי שמתחיל באותו ערב
     """
-    # לילה ראשון = אחרי שקיעת יום ההפסק = יום לועזי הבא
     shiva_start = hefsek_date + timedelta(days=1)
-    # יום 7 נקי
     shiva_end = hefsek_date + timedelta(days=7)
-    # טבילה = לילה שאחרי יום 7 = יום לועזי 8
-    tvila_date = hefsek_date + timedelta(days=8)
+
+    # בערבו של היום הזה טובלים
+    tvila_date = shiva_end
+    # והיום העברי שמתחיל באותו ערב הוא זה
+    hebrew_night = HebrewDate.from_gdate(hefsek_date + timedelta(days=8))
 
     hd_start = HebrewDate.from_gdate(shiva_start)
     hd_end = HebrewDate.from_gdate(shiva_end)
-    hd_tvila = HebrewDate.from_gdate(tvila_date)
 
+    tvila_hebrew = f'{hebrew_night.day} {hebrew_night.month} {hebrew_night.year}'
     return {
         'shiva_start': shiva_start,
         'shiva_start_hebrew': f'{hd_start.day} {hd_start.month} {hd_start.year}',
         'shiva_end': shiva_end,
         'shiva_end_hebrew': f'{hd_end.day} {hd_end.month} {hd_end.year}',
         'tvila_date': tvila_date,
-        'tvila_hebrew': f'{hd_tvila.day} {hd_tvila.month} {hd_tvila.year}',
-        'label': f'טבילה: ליל {hd_tvila.day} {hd_tvila.month} {hd_tvila.year} ({tvila_date})'
+        'tvila_hebrew': tvila_hebrew,
+        'label': (f'טבילה בליל {tvila_hebrew}, '
+                  f'כלומר בערב יום {tvila_date.strftime("%d/%m/%Y")}'),
     }
