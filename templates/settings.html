@@ -92,15 +92,15 @@
 {% if current_user.group %}
         <div style="background:#eef5fb;border:1px solid #aed0ea;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px;">
             קהילה: <strong>{{ current_user.community.name }}</strong>
-            ({{ current_user.community.mode_label }})
             &nbsp;|&nbsp; קבוצה: <strong>{{ current_user.group.name }}</strong>
+            ({{ current_user.group.mode_label }})
             {% if not current_user.can_edit_minhagim %}
             <div style="color:#c0392b;margin-top:6px;">
-                בקהילה סגורה המנהגים נקבעים על ידי המדריך. לשינוי או להחרגה אישית יש לפנות אליו.
+                בקבוצה סגורה המנהגים נקבעים על ידי המדריך. לשינוי או להחרגה אישית יש לפנות אליו.
             </div>
             {% else %}
             <div style="color:#555;margin-top:6px;">
-                בקהילה פתוחה הגדרות הקבוצה הן ברירת מחדל, ואפשר לחרוג מהן כאן.
+                בקבוצה פתוחה הגדרות הקבוצה הן ברירת מחדל, ואפשר לחרוג מהן כאן.
             </div>
             {% endif %}
         </div>

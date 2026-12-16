@@ -1072,7 +1072,7 @@ def _flow_toggle_minhag(user, choice, values):
     if not user.can_edit_minhagim:
         value, source = user.minhag_with_source(field)
         return _end(y.t(f'מנהג {name} {_on_off(value)} לפי {SOURCE_NAMES[source]}'),
-                    y.t('בקהילה סגורה המנהגים נקבעים על ידי המדריך'),
+                    y.t('בקבוצה סגורה המנהגים נקבעים על ידי המדריך'),
                     y.t('לשינוי יש לפנות אליו'))
 
     answer = _value(values, 'set_value')

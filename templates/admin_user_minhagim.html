@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_minhagim.html" import minhag_select, effective_badge %}
+{% block title %}הגדרות משתמשת{% endblock %}
+{% block content %}
+
+<div class="card">
+    <h2 style="margin-bottom:4px;">{{ target.name or target.phone }}</h2>
+    <p style="font-size:13px;color:#666;">
+        {{ target.phone }}{% if target.phone_husband %} &nbsp;|&nbsp; בעל: {{ target.phone_husband }}{% endif %}
+        &nbsp;|&nbsp;
+        {% if target.group %}
+            {{ target.community.name }} / {{ target.group.name }}
+            ({{ target.group.mode_label }})
+        {% else %}
+            <span style="color:#c0392b;">אינה משויכת לקבוצה</span>
+        {% endif %}
+        &nbsp;|&nbsp; {{ target.status_label }}
+    </p>
+    {% if not target.group %}
+    <p style="font-size:12px;color:#c0392b;margin-top:6px;">
+        משתמשת שאינה משויכת שולטת במנהגים שלה בעצמה, ואין לה ממי לרשת.
+    </p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h3 style="margin-bottom:6px;">מה חל עליה כרגע</h3>
+    <p style="font-size:12px;color:#666;margin-bottom:10px;">
+        לכל מנהג מצוין מאיפה הערך הגיע: החרגה אישית, הקבוצה, הקהילה, או
+        ברירת המחדל של המערכת.
+    </p>
+    <table style="width:100%;font-size:13px;border-collapse:collapse;margin-bottom:20px;">
+        {% for field in minhag_fields %}
+        <tr style="border-bottom:1px solid #eee;">
+            <td style="padding:6px;">{{ MINHAG_NAMES[field] }}</td>
+            <td style="padding:6px;">{{ effective_badge(target, field) }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+
+    <h3 style="margin-bottom:6px;">החרגה אישית</h3>
+    <p style="font-size:12px;color:#666;margin-bottom:10px;">
+        "אין דעה" פירושו שהמנהג יורש מהקבוצה. כל ערך אחר גובר על הקבוצה ועל
+        הקהילה, וממשיך לגבור גם אם הקבוצה תשנה את שלה.
+    </p>
+    <form method="POST">
+        <div style="display:flex;gap:12px;flex-wrap:wrap;">
+            {% for field in minhag_fields %}
+            <div><label style="font-size:12px;">{{ MINHAG_NAMES[field] }}</label>
+                {{ minhag_select(field, target, suffix='_override', inherit_label='אין דעה — לפי הקבוצה') }}
+            </div>
+            {% endfor %}
+        </div>
+        <button class="btn btn-primary" style="margin-top:12px;">שמור החרגה</button>
+    </form>
+
+    <form method="POST" style="margin-top:10px;display:inline;">
+        <input type="hidden" name="clear_overrides" value="1">
+        <button class="btn" style="background:#e67e22;color:white;">נקה את כל ההחרגות</button>
+    </form>
+    <form method="POST" action="/admin/users/{{ target.id }}/reset-code"
+          style="margin-top:10px;display:inline;"
+          onsubmit="return confirm('להפיק קוד איפוס? הוא יוצג פעם אחת בלבד.')">
+        <button class="btn" style="background:#8e44ad;color:white;">הפק קוד איפוס</button>
+    </form>
+
+    <p style="margin-top:14px;font-size:13px;">
+        <a href="/admin/communities">← קהילות וקבוצות</a> &nbsp;|&nbsp;
+        <a href="/admin">ניהול משתמשים</a>
+    </p>
+</div>
+{% endblock %}

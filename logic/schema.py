@@ -19,6 +19,8 @@ ADDED_COLUMNS = {
         'leads_group_id': 'INTEGER',
     },
     'leader_groups': {
+        # ריק פירושו ירושה מהקהילה
+        'settings_mode': 'VARCHAR(10)',
         # ריק בקבוצות שנוצרו לפני הקוד, ו-ensure_join_codes ממלא אותן
         'join_code': 'VARCHAR(12)',
     },

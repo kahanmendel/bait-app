@@ -392,4 +392,94 @@ assert 'ld_menu' in answer
 ok('תפריט המדריך נשאל מחדש ואינו נכנס ללולאה')
 
 
+print('\n=== סגורה או פתוחה נקבע בקבוצה ===')
+
+with app.app_context():
+    closed_group = db.session.get(LeaderGroup, ids['closed'])
+    other_group = db.session.get(LeaderGroup, ids['other'])
+    community = closed_group.community
+    assert community.settings_mode == 'closed'
+
+    # בלי הכרעה בקבוצה — יורשת מהקהילה
+    assert closed_group.settings_mode is None
+    assert closed_group.effective_mode == 'closed'
+    assert closed_group.mode_source == 'community'
+    assert closed_group.mode_label == 'סגורה'
+ok('קבוצה בלי הכרעה יורשת את ברירת המחדל של הקהילה')
+
+with app.app_context():
+    other_group = db.session.get(LeaderGroup, ids['other'])
+    other_group.settings_mode = 'open'
+    db.session.commit()
+
+    closed_group = db.session.get(LeaderGroup, ids['closed'])
+    assert closed_group.is_open is False
+    assert other_group.is_open is True
+    assert closed_group.community_id == other_group.community_id
+ok('שתי קבוצות באותה קהילה, אחת סגורה ואחת פתוחה')
+
+with app.app_context():
+    closed_member = User.query.filter_by(phone=CLOSED_USER).one()
+    open_member = User.query.filter_by(phone=OTHER).one()
+    assert closed_member.group_id == ids['closed']
+    assert open_member.group_id == ids['other']
+    assert closed_member.can_edit_minhagim is False
+    assert open_member.can_edit_minhagim is True
+ok('ההרשאה נגזרת מהקבוצה, ולא מהקהילה המשותפת')
+
+login(OTHER, '1234')
+client.post('/settings', data={'minhag_tikou': '1'}, follow_redirects=True)
+with app.app_context():
+    assert User.query.filter_by(phone=OTHER).one().has_override('minhag_tikou')
+ok('בת הקבוצה הפתוחה חורגת בעצמה, אף שהקהילה סגורה')
+
+# הקבוצה חוזרת לרשת מהקהילה
+login(ADMIN, '1234')
+client.post(f'/admin/groups/{ids["other"]}',
+            data={'name': 'הרב ב', 'settings_mode': '', 'active': '1'},
+            follow_redirects=True)
+with app.app_context():
+    group = db.session.get(LeaderGroup, ids['other'])
+    assert group.settings_mode is None
+    assert group.effective_mode == 'closed'
+    assert User.query.filter_by(phone=OTHER).one().can_edit_minhagim is False
+ok('החזרה ל"לפי הקהילה" סוגרת אותה שוב')
+
+client.post(f'/admin/groups/{ids["other"]}',
+            data={'name': 'הרב ב', 'settings_mode': 'open', 'active': '1'},
+            follow_redirects=True)
+with app.app_context():
+    assert db.session.get(LeaderGroup, ids['other']).settings_mode == 'open'
+ok('המנהל קובע את סוג הקבוצה מהמסך')
+
+
+print('\n=== מסך ההחרגות של המנהל ===')
+
+with app.app_context():
+    member_id = User.query.filter_by(phone=CLOSED_USER).one().id
+
+page = client.get(f'/admin/users/{member_id}/minhagim').get_data(as_text=True)
+assert 'החרגה אישית' in page and 'מה חל עליה כרגע' in page
+assert 'minhag_tikou' in page
+ok('המנהל מגיע למסך ההחרגות של משתמשת')
+
+client.post(f'/admin/users/{member_id}/minhagim',
+            data={'minhag_or_zarua': '1'}, follow_redirects=True)
+with app.app_context():
+    user = User.query.filter_by(phone=CLOSED_USER).one()
+    assert user.minhag_with_source('minhag_or_zarua') == (True, 'user')
+ok('המנהל מחריג יחיד, גם בקבוצה סגורה')
+
+client.post(f'/admin/users/{member_id}/minhagim',
+            data={'clear_overrides': '1'}, follow_redirects=True)
+with app.app_context():
+    assert User.query.filter_by(phone=CLOSED_USER).one().override_count == 0
+ok('וגם מנקה את ההחרגות')
+
+page = client.get('/admin/communities').get_data(as_text=True)
+assert '/minhagim' in page and 'הגדרות והחרגות' in page
+assert 'מנה כמדריך' in page or 'בטל מדריך' in page
+ok('המסך מקשר להחרגות ולמינוי מדריך')
+
+
 print('\n\nALL COMMUNITY TESTS PASSED')

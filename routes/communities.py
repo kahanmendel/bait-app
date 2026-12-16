@@ -123,6 +123,10 @@ def update_group(group_id):
         name = (request.form.get('name') or '').strip()
         if name:
             group.name = name
+    if 'settings_mode' in request.form:
+        mode = request.form.get('settings_mode')
+        # ריק פירושו ירושה מהקהילה
+        group.settings_mode = mode if mode in SETTINGS_MODES else None
     if 'notes' in request.form:
         group.notes = (request.form.get('notes') or '').strip() or None
     if 'active' in request.form:
@@ -185,3 +189,34 @@ def assign_user(user_id):
 
     db.session.commit()
     return redirect(url_for('communities.index'))
+
+
+@communities_bp.route('/admin/users/<int:user_id>/minhagim',
+                      methods=['GET', 'POST'])
+@login_required
+@admin_required
+def user_minhagim(user_id):
+    """
+    הגדרות והחרגות של משתמשת אחת, מצד המנהל.
+
+    זה אותו דבר שמדריך עושה לבנות הקבוצה שלו ב-/leader/member, אלא שמנהל
+    המערכת יכול לעשות אותו לכל משתמשת, גם כזו שאינה משויכת לאף קבוצה.
+    """
+    target = User.query.get_or_404(user_id)
+
+    if request.method == 'POST':
+        if request.form.get('clear_overrides') == '1':
+            for field in MINHAG_FIELDS:
+                setattr(target, field + '_override', None)
+            db.session.commit()
+            flash(f'ההחרגות של {target.name or target.phone} נוקו', 'success')
+        else:
+            changed = apply_minhag_form(target, request.form,
+                                        suffix='_override')
+            db.session.commit()
+            flash(f'{len(changed)} הגדרות עודכנו' if changed
+                  else 'לא השתנה דבר', 'success' if changed else 'info')
+        return redirect(url_for('communities.user_minhagim', user_id=target.id))
+
+    return render_template('admin_user_minhagim.html', target=target,
+                           minhag_fields=MINHAG_FIELDS)

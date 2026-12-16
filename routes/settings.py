@@ -77,7 +77,7 @@ def settings():
             apply_minhag_form(current_user, request.form,
                               suffix='_override')
         elif any(f in request.form for f in MINHAG_FIELDS):
-            flash('המנהגים נקבעים על ידי המדריך של הקבוצה ואינם ניתנים '
+            flash('המנהגים נקבעים על ידי מדריך הקבוצה ואינם ניתנים '
                   'לשינוי עצמי', 'danger')
 
         current_user.reminder_hours_before = int(

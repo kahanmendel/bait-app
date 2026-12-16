@@ -6,16 +6,17 @@
 <div class="card">
     <h2 style="margin-bottom:4px;">👥 {{ group.name }}</h2>
     <p style="font-size:13px;color:#666;">
-        קהילה: <strong>{{ community.name }}</strong> ({{ community.mode_label }})
+        קהילה: <strong>{{ community.name }}</strong>
+        &nbsp;|&nbsp; הקבוצה {{ group.mode_label }}{% if group.mode_source == 'community' %} (לפי הקהילה){% endif %}
         &nbsp;|&nbsp; {{ members|length }} משתמשות
     </p>
-    {% if community.is_open %}
+    {% if group.is_open %}
     <p style="font-size:12px;color:#e67e22;margin-top:6px;">
-        הקהילה פתוחה — ההגדרות שתקבע כאן הן ברירת מחדל, וכל משתמשת רשאית לחרוג מהן בעצמה.
+        הקבוצה פתוחה — ההגדרות שתקבע כאן הן ברירת מחדל, וכל משתמשת רשאית לחרוג מהן בעצמה.
     </p>
     {% else %}
     <p style="font-size:12px;color:#555;margin-top:6px;">
-        הקהילה סגורה — רק אתה קובע מנהגים, והחרגה ליחיד נעשית מכאן.
+        הקבוצה סגורה — רק אתה קובע מנהגים, והחרגה ליחיד נעשית מכאן.
     </p>
     {% endif %}
 </div>

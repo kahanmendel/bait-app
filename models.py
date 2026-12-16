@@ -105,6 +105,9 @@ class LeaderGroup(db.Model, MinhagHolder):
     community_id = db.Column(db.Integer, db.ForeignKey('communities.id'),
                              nullable=False)
     name = db.Column(db.String(100), nullable=False)
+    # סגורה או פתוחה. NULL פירושו ירושה מהקהילה, כמו המנהגים — וכך אפשר
+    # קבוצה סגורה וקבוצה פתוחה בתוך אותה קהילה
+    settings_mode = db.Column(db.String(10))
     notes = db.Column(db.Text)
     active = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -112,6 +115,25 @@ class LeaderGroup(db.Model, MinhagHolder):
                               foreign_keys='User.group_id')
     leaders = db.relationship('User', backref='led_group', lazy=True,
                               foreign_keys='User.leads_group_id')
+
+    @property
+    def effective_mode(self):
+        """סוג הקבוצה בפועל — שלה אם קבעה, ואחרת של הקהילה."""
+        if self.settings_mode in ('open', 'closed'):
+            return self.settings_mode
+        return self.community.settings_mode if self.community else 'closed'
+
+    @property
+    def mode_source(self):
+        return 'group' if self.settings_mode in ('open', 'closed') else 'community'
+
+    @property
+    def is_open(self):
+        return self.effective_mode == 'open'
+
+    @property
+    def mode_label(self):
+        return 'פתוחה' if self.is_open else 'סגורה'
 
 
 def normalize_phone(raw):
@@ -265,13 +287,15 @@ class User(UserMixin, db.Model):
     @property
     def can_edit_minhagim(self):
         """
-        בקהילה סגורה רק המדריך קובע מנהגים. משתמשת שאינה משויכת לקהילה
-        שולטת בשלה, כדי שחשבון עצמאי לא יינעל בחוץ.
+        בקבוצה סגורה רק המדריך קובע מנהגים.
+
+        הסוג נקבע בקבוצה, ואם היא לא קבעה אז בקהילה — כך אפשר קבוצה סגורה
+        וקבוצה פתוחה באותה קהילה. משתמשת שאינה משויכת לקבוצה שולטת בשלה,
+        כדי שחשבון עצמאי לא יינעל בחוץ.
         """
-        community = self.community
-        if community is None:
+        if self.group is None:
             return True
-        return community.is_open
+        return self.group.is_open
 
     # ===== המנהגים האפקטיביים =====
     # קוד החישוב ההלכתי קורא את השמות האלה ומקבל את תוצאת ההורשה, בלי
