@@ -1,8 +1,9 @@
-from flask import Blueprint, render_template, redirect, url_for, request, flash
+from flask import (Blueprint, render_template, redirect, url_for, request,
+                   flash, current_app)
 from flask_login import login_user, logout_user, login_required
 from extensions import db
 from models import User, LeaderGroup, SUPER_ADMIN_PHONE, normalize_phone
-from logic import locations
+from logic import locations, reset
 from logic.pins import note_strength, validate_pin
 
 auth_bp = Blueprint('auth', __name__)
@@ -96,3 +97,70 @@ def register():
 def logout():
     logout_user()
     return redirect(url_for('auth.login'))
+
+
+# ===== איפוס קוד אישי =====
+#
+# התשובה לבקשה עצמית זהה בין אם המספר רשום ובין אם לא, אחרת אפשר היה למפות
+# מי רשומה במערכת. ראה logic/reset.py.
+
+SAME_ANSWER = ('אם המספר רשום במערכת, נשלחה בקשת איפוס. '
+               'הקוד יימסר אליך בטלפון. אם לא קיבלת אותו תוך כמה דקות, '
+               'נא לפנות למדריך הקבוצה.')
+
+
+@auth_bp.route('/forgot', methods=['GET', 'POST'])
+def forgot():
+    """בקשת איפוס עצמית."""
+    if request.method == 'POST':
+        phone = normalize_phone(request.form.get('phone'))
+        user = reset.find_user(phone)
+
+        if user is not None:
+            reset_request, code = reset.create(user, source='self')
+            if reset_request is None:
+                # חריגה מהקצב — התשובה עדיין זהה, כדי לא לגלות דבר
+                current_app.logger.warning('forgot: rate limited')
+            else:
+                reset.deliver(user, reset_request, code, via='pending')
+
+        flash(SAME_ANSWER, 'info')
+        return redirect(url_for('auth.reset_pin'))
+
+    return render_template('forgot.html')
+
+
+@auth_bp.route('/reset', methods=['GET', 'POST'])
+def reset_pin():
+    """הקשת הקוד החד פעמי וקביעת קוד אישי חדש."""
+    if request.method == 'POST':
+        phone = normalize_phone(request.form.get('phone'))
+        code = (request.form.get('code') or '').strip()
+        new_pin = (request.form.get('new_pin') or '').strip()
+        confirm = (request.form.get('new_pin2') or '').strip()
+
+        user = reset.find_user(phone)
+        if user is None:
+            # אותה הודעה כמו קוד שגוי, כדי לא לגלות אם המספר רשום
+            flash('הקוד שגוי או שאין בקשת איפוס פעילה', 'danger')
+            return render_template('reset.html')
+
+        valid, reason, _request = reset.verify(user, code)
+        if not valid:
+            flash(reason, 'danger')
+            return render_template('reset.html')
+
+        if new_pin != confirm:
+            flash('הקודים שהוקשו אינם זהים', 'danger')
+            return render_template('reset.html')
+
+        strong, why = validate_pin(new_pin, user.phone)
+        if not strong:
+            flash(why, 'danger')
+            return render_template('reset.html')
+
+        reset.consume(_request, user, new_pin)
+        flash('הקוד האישי עודכן. אפשר להיכנס איתו', 'success')
+        return redirect(url_for('auth.login'))
+
+    return render_template('reset.html')

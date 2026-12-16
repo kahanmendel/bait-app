@@ -16,6 +16,7 @@ from extensions import db
 from models import User, LeaderGroup, MINHAG_FIELDS, normalize_phone
 from logic.minhagim import apply_minhag_form
 from logic.reports import member_stats
+from logic import reset
 
 leader_bp = Blueprint('leader', __name__)
 
@@ -127,4 +128,21 @@ def find_member():
     if target is None:
         flash(f'המספר {phone} אינו שייך לאף בת בקבוצה שלך', 'danger')
         return redirect(url_for('leader.index'))
+    return redirect(url_for('leader.member', user_id=target.id))
+
+
+@leader_bp.route('/leader/member/<int:user_id>/reset-code', methods=['POST'])
+@login_required
+@leader_required
+def issue_reset_code(user_id):
+    """קוד איפוס לבת קבוצה, מוצג פעם אחת בלבד."""
+    target = _my_member(user_id)
+    reset_request, code = reset.create(target, source='leader')
+    if reset_request is None:
+        flash('יותר מדי בקשות איפוס למספר הזה בשעה האחרונה', 'danger')
+        return redirect(url_for('leader.member', user_id=target.id))
+
+    reset.deliver(target, reset_request, code, via='leader')
+    flash(f'קוד איפוס ל{target.name or target.phone}: {code} — '
+          f'תקף לחצי שעה, ומוצג פעם אחת בלבד', 'success')
     return redirect(url_for('leader.member', user_id=target.id))

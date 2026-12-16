@@ -1,6 +1,33 @@
 {% extends "base.html" %}
 {% block title %}ניהול משתמשים{% endblock %}
 {% block content %}
+
+{% if waiting %}
+<div class="card" style="background:#fff3e0;border:2px solid #f39c12;">
+    <strong>🔑 {{ waiting|length }} בקשות איפוס קוד ממתינות למסירה</strong>
+    <p style="font-size:12px;color:#8a6d3b;margin-top:4px;">
+        המשתמשת ביקשה קוד איפוס באתר. הקוד נשמר מגובב ואי אפשר לראות אותו —
+        יש להפיק לה קוד חדש ולמסור אותו בטלפון.
+    </p>
+    <table style="width:100%;font-size:13px;margin-top:8px;border-collapse:collapse;">
+        {% for request, user in waiting %}
+        <tr style="border-bottom:1px solid #f0e0c0;">
+            <td style="padding:6px;">{{ user.name or '—' }}</td>
+            <td style="padding:6px;">{{ user.phone }}</td>
+            <td style="padding:6px;font-size:12px;color:#666;">
+                ביקשה ב-{{ request.created_at.strftime('%d/%m/%Y %H:%M') }}
+            </td>
+            <td style="padding:6px;">
+                <form method="POST" action="/admin/users/{{ user.id }}/reset-code" style="display:inline;">
+                    <button class="btn" style="background:#f39c12;color:white;font-size:11px;padding:4px 10px;">הפק קוד</button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+</div>
+{% endif %}
+
 <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:20px">
         <h2 style="margin:0">👤 ניהול משתמשים</h2>
@@ -50,6 +77,10 @@
                         {% else %}
                             <a href="/admin/reject/{{ user.id }}" class="btn" style="background:#f39c12;color:white;padding:6px 12px;font-size:12px;margin-left:4px">חסום</a>
                         {% endif %}
+                        <form method="POST" action="/admin/users/{{ user.id }}/reset-code" style="display:inline;"
+                              onsubmit="return confirm('להפיק קוד איפוס? הוא יוצג פעם אחת בלבד.')">
+                            <button class="btn" style="background:#8e44ad;color:white;padding:6px 12px;font-size:12px;margin-left:4px">קוד איפוס</button>
+                        </form>
                         <a href="/admin/delete/{{ user.id }}" class="btn btn-danger" style="padding:6px 12px;font-size:12px" onclick="return confirm('למחוק את המשתמש?')">מחק</a>
                     {% else %}
                         <span style="color:#999;font-size:12px">אתה</span>

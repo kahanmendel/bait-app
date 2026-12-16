@@ -3,9 +3,10 @@ from datetime import datetime
 from flask import Blueprint, render_template, redirect, url_for, flash
 from flask_login import login_required, current_user
 from extensions import db
-from models import User
+from models import User, PasswordReset
 from logic.alerts import send_email
 from logic.reports import build_users_report
+from logic import reset
 
 admin_bp = Blueprint('admin', __name__)
 
@@ -26,7 +27,15 @@ def admin_required(f):
 @admin_required
 def index():
     users = User.query.order_by(User.created_at.desc()).all()
-    return render_template('admin.html', users=users)
+
+    # בקשות איפוס עצמיות שממתינות למסירה. כל עוד אין ערוץ מסירה אוטומטי,
+    # זו הדרך שהמנהל יודע שמישהי ביקשה קוד
+    pending = [r for r in PasswordReset.query
+               .filter_by(source='self', used_at=None)
+               .order_by(PasswordReset.created_at.desc()).limit(20).all()
+               if r.is_open]
+    waiting = [(r, db.session.get(User, r.user_id)) for r in pending]
+    return render_template('admin.html', users=users, waiting=waiting)
 
 
 @admin_bp.route('/admin/approve/<int:user_id>')
@@ -79,4 +88,26 @@ def send_report():
         flash(f'הדוח נשלח — {reason}', 'success')
     else:
         flash(f'הדוח לא נשלח: {reason}', 'danger')
+    return redirect(url_for('admin.index'))
+
+
+@admin_bp.route('/admin/users/<int:user_id>/reset-code', methods=['POST'])
+@login_required
+@admin_required
+def issue_reset_code(user_id):
+    """
+    מפיק קוד איפוס ומציג אותו **פעם אחת**.
+
+    הקוד נשמר מגובב בלבד, ולכן אי אפשר לראות אותו שוב. המנהל מוסר אותו
+    למשתמשת, ועד שיתווסף ערוץ מסירה אוטומטי זו הדרך.
+    """
+    user = User.query.get_or_404(user_id)
+    reset_request, code = reset.create(user, source='admin')
+    if reset_request is None:
+        flash('יותר מדי בקשות איפוס למספר הזה בשעה האחרונה', 'danger')
+        return redirect(url_for('admin.index'))
+
+    reset.deliver(user, reset_request, code, via='admin')
+    flash(f'קוד איפוס ל{user.name or user.phone}: {code} — '
+          f'תקף לחצי שעה, ומוצג פעם אחת בלבד', 'success')
     return redirect(url_for('admin.index'))

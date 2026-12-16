@@ -6,6 +6,12 @@ import secrets
 
 SUPER_ADMIN_PHONE = '0533134298'
 
+# איפוס קוד אישי: תוקף הקוד, כמה ניסיונות לפני נעילה, וכמה בקשות עצמיות
+# מותר לאותו מספר בשעה
+RESET_TTL_MINUTES = 30
+RESET_MAX_ATTEMPTS = 5
+RESET_MAX_PER_HOUR = 3
+
 # המנהגים שיורשים מהקהילה ומהקבוצה. שאר ההגדרות — שם, טלפונים, קודים, מיקום,
 # זמנים ושעות תזכורת — נשארות אישיות ואינן יורשות.
 MINHAG_FIELDS = (
@@ -460,6 +466,55 @@ class AlertLog(db.Model):
     subject = db.Column(db.String(300))
     sent_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
     delivered = db.Column(db.Boolean, default=False)
+
+
+class PasswordReset(db.Model):
+    """
+    בקשת איפוס קוד אישי.
+
+    הקוד עצמו **אינו נשמר** — רק גיבוב שלו, כמו הקוד האישי. מי שמפיק את
+    הקוד רואה אותו פעם אחת בלבד. כך גם מי שיש לו גישה לבסיס הנתונים אינו
+    יכול להשתלט על חשבון.
+
+    לבקשה יש תפוגה, מגבלת ניסיונות, וסימון שימוש — בקשה שנוצלה אינה חוזרת
+    לעבוד. delivered_at נקבע כשהקוד נמסר בפועל, ושם ייכנס הצינתוק.
+    """
+    __tablename__ = 'password_resets'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False,
+                        index=True)
+    code_hash = db.Column(db.String(256), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    used_at = db.Column(db.DateTime)
+    attempts = db.Column(db.Integer, default=0)
+    # מי יצר אותה: 'self' בקשה עצמית, 'admin' או 'leader' הפקה ידנית
+    source = db.Column(db.String(10), default='self')
+    # מתי ואיך הקוד נמסר. ריק פירושו שעדיין לא נמסר
+    delivered_at = db.Column(db.DateTime)
+    delivered_via = db.Column(db.String(20))
+
+    @property
+    def is_open(self):
+        """בקשה פתוחה — לא נוצלה, לא פגה, ולא מיצתה ניסיונות."""
+        return (self.used_at is None
+                and self.expires_at > datetime.utcnow()
+                and (self.attempts or 0) < RESET_MAX_ATTEMPTS)
+
+    @property
+    def state(self):
+        if self.used_at:
+            return 'used'
+        if (self.attempts or 0) >= RESET_MAX_ATTEMPTS:
+            return 'locked'
+        if self.expires_at <= datetime.utcnow():
+            return 'expired'
+        return 'open'
+
+    @property
+    def state_label(self):
+        return {'used': 'נוצלה', 'locked': 'ננעלה אחרי ניסיונות שגויים',
+                'expired': 'פגה', 'open': 'פתוחה'}[self.state]
 
 
 class PhoneSession(db.Model):
