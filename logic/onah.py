@@ -103,6 +103,34 @@ def hebrew_anchor_date(sighting_time: str, sighting_date: date, user) -> date:
     return sighting_date
 
 
+# חצי שעה סביב הנץ או השקיעה. בטווח הזה הפרש של כמה דקות בין עיר לעיר
+# הופך את העונה, ולכן שם דווקא שואלים את המשתמשת אם היא במקום שרשום לה
+BOUNDARY_MINUTES = 30
+
+
+def near_boundary(sighting_time: str, sighting_date: date, user,
+                  minutes: int = BOUNDARY_MINUTES):
+    """
+    האם השעה קרובה להנץ או לשקיעה, ובכמה דקות.
+
+    מחזיר (איזה גבול, דקות מרחק) — 'hanetz', 'shkia', או (None, None).
+
+    זו הנקודה שבה המיקום קריטי: ההפרש בין צפון הארץ לדרומה הוא כמה דקות,
+    ולכן ראייה בטווח הזה עלולה להיקבע לעונה הלא נכונה אם העיר הרשומה אינה
+    המקום שבו היא נמצאת באמת.
+    """
+    hour, minute = (int(part) for part in sighting_time.split(':'))
+    at = hour * 60 + minute
+    times = user_sun_times(user, sighting_date)
+
+    closest, distance = None, None
+    for name, moment in (('hanetz', times.hanetz), ('shkia', times.shkia)):
+        gap = abs(at - (moment.hour * 60 + moment.minute))
+        if gap <= minutes and (distance is None or gap < distance):
+            closest, distance = name, gap
+    return closest, distance
+
+
 def determine_onah_checked(sighting_time: str, sighting_date: date, user):
     """
     קובע עונה ומחזיר (עונה, זמנים).

@@ -12,8 +12,9 @@ hdate, שכבר נדרש בפרויקט לתאריכים העבריים, מחש�
 שגיאת חישוב, או זמנים ידניים חסרים או פגומים — מסומן כבלתי אמין ומדווח
 בהתראה, במקום לעבור בשקט.
 """
-from datetime import date, time
+from datetime import date, datetime, time
 from typing import NamedTuple
+from zoneinfo import ZoneInfo
 
 from hdate import Location, Zmanim
 
@@ -41,6 +42,11 @@ class SunTimes(NamedTuple):
     shkia: time
     source: str
     reliable: bool
+
+
+def now_local(timezone: str = DEFAULT_TIMEZONE) -> datetime:
+    """השעה עכשיו בשעון ישראל, בלי תלות באזור הזמן של המכונה."""
+    return datetime.now(ZoneInfo(timezone))
 
 
 def compute_sun_times(lat, lon, d: date,

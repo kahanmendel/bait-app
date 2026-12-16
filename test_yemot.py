@@ -83,32 +83,32 @@ check('last, empty', call(client, pin='1234', menu='3', sg_menu='1'),
       ['אין ראיות רשומות', 'menu,no'])
 
 check('report step when', call(client, pin='1234', menu='1', rp_menu='1'),
-      ['rep_when,no,1,1,7,No,no,no,,1.2.3,,,,'])
-check('report step time', call(client, pin='1234', menu='1', rp_menu='1', rep_when='1'),
+      ['rep_when,no,1,1,7,No,no,no,,1.2.3.4,,,,'])
+check('report step time', call(client, pin='1234', menu='1', rp_menu='1', rep_when='2'),
       ['rep_time,no,4,4,7,Time,'])
-check('report confirm', call(client, pin='1234', menu='1', rp_menu='1', rep_when='1', rep_time='1430'),
+check('report confirm', call(client, pin='1234', menu='1', rp_menu='1', rep_when='2', rep_time='1430'),
       ['rep_confirm', 'dateH-', 'n-14', 'n-30'])
-check('report cancel', call(client, pin='1234', menu='1', rp_menu='1', rep_when='1',
+check('report cancel', call(client, pin='1234', menu='1', rp_menu='1', rep_when='2',
                             rep_time='1430', rep_confirm='2'),
       ['בוטל', 'go_to_folder=hangup'])
-check('report bad time', call(client, pin='1234', menu='1', rp_menu='1', rep_when='1', rep_time='9999'),
+check('report bad time', call(client, pin='1234', menu='1', rp_menu='1', rep_when='2', rep_time='9999'),
       ['אינה תקינה'])
-check('report future date', call(client, pin='1234', menu='1', rp_menu='1', rep_when='3',
+check('report future date', call(client, pin='1234', menu='1', rp_menu='1', rep_when='4',
                                  rep_date='01019999'),
       ['עתידי'])
 # עם typing_playback_mode ימות מחזירה את הערך מפורמט ולא כספרות גולמיות
 check('formatted time from yemot', call(client, pin='1234', menu='1', rp_menu='1',
-                                        rep_when='1', rep_time='10-10'),
+                                        rep_when='2', rep_time='10-10'),
       ['rep_confirm', 'n-10'])
 assert 'אינה תקינה' not in call(client, pin='1234', menu='1', rp_menu='1',
-                                rep_when='1', rep_time='00-05')
+                                rep_when='2', rep_time='00-05')
 check('formatted date from yemot', call(client, pin='1234', menu='1', rp_menu='1',
-                                        rep_when='3', rep_date='01-01-2026',
+                                        rep_when='4', rep_date='01-01-2026',
                                         rep_time='08-30'),
       ['rep_confirm', 'dateH-'])
 print('  ok  formatted Date and Time values are accepted')
 
-check('report save', call(client, pin='1234', menu='1', rp_menu='1', rep_when='1',
+check('report save', call(client, pin='1234', menu='1', rp_menu='1', rep_when='2',
                           rep_time='1430', rep_confirm='1'),
       ['נרשמה בהצלחה', 'עונת יום', 'go_to_folder=hangup'])
 
@@ -195,7 +195,7 @@ for params in ({'menu': '3', 'sg_menu': '1'}, {'menu': '3', 'sg_menu': '2'}):
 print('  ok  ענפי קריאה חוזרים לתפריט ושואלים מחדש')
 
 # ענף שכותב נתונים חייב לנתק, אחרת ערכי הביניים שלו יגרמו לכתיבה נוספת
-for params in ({'menu': '1', 'rp_menu': '1', 'rep_when': '1',
+for params in ({'menu': '1', 'rp_menu': '1', 'rep_when': '2',
                 'rep_time': '1430', 'rep_confirm': '1'},
                {'menu': '5', 'rem_title': '3', 'rem_when': '1', 'rem_time': '0900'},
                {'menu': '6', 'set_menu': '4', 'set_value': '1'}):

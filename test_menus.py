@@ -92,12 +92,99 @@ answer = yemot(menu='1', rp_menu='1')
 assert 'rep_when' in answer
 ok('1 פותח את דיווח הראייה')
 
-# ראייה לפני עשרה ימים, כדי שיהיה על מה לדווח הפסק
-answer = yemot(menu='1', rp_menu='1', rep_when='3',
+
+print('\n=== דיווח עכשיו ===')
+
+answer = yemot(menu='1', rp_menu='1')
+assert 'לדיווח על ראייה עכשיו הקישי 1' in answer, answer
+assert 'rep_when,no,1,1,7,No,no,no,,1.2.3.4' in answer, answer
+ok('האפשרות הראשונה היא עכשיו, ואחריה היום, אתמול ותאריך אחר')
+
+from logic.zmanim import now_local
+answer = yemot(menu='1', rp_menu='1', rep_when='1')
+assert 'rep_time' not in answer, 'עכשיו לא אמור לשאול שעה'
+assert 'rep_confirm' in answer, answer
+ok('עכשיו מדלגת על שאלת השעה ועוברת ישר לאישור')
+
+answer = yemot(menu='1', rp_menu='1', rep_when='1', rep_confirm='1')
+with app.app_context():
+    user = db.session.get(User, user_id)
+    saved = [v for v in user.vesetot if v.gregorian_date == now_local().date()]
+    assert len(saved) == 1, saved
+    hour_now = now_local().strftime('%H:%M')
+    assert saved[0].time_of_sighting[:2] == hour_now[:2], \
+        (saved[0].time_of_sighting, hour_now)
+ok(f'נתפסו התאריך והשעה של עכשיו ({hour_now})')
+
+with app.app_context():
+    user = db.session.get(User, user_id)
+    for veeset in user.vesetot:
+        db.session.delete(veeset)
+    db.session.commit()
+
+
+print('\n=== אזהרת קרבה לשקיעה והחלפת עיר ===')
+
+# המשתמשת מוגדרת לשקיעה 19:00, ולכן 18:45 נופל בטווח האזהרה
+answer = yemot(menu='1', rp_menu='1', rep_when='2', rep_time='1845',
+               rep_confirm='1')
+assert 'הדיווח נקלט בהצלחה' in answer, answer
+assert 'קרובה לשקיעה' in answer and 'rep_city_fix' in answer, answer
+assert 'את רשומה לעיר' in answer, answer
+ok('דיווח 15 דקות לפני השקיעה מפעיל את האזהרה ושואל על העיר')
+
+far = yemot(menu='1', rp_menu='1', rep_when='2', rep_time='1200',
+            rep_confirm='1')
+assert 'rep_city_fix' not in far, far
+assert 'go_to_folder=hangup' in far
+ok('דיווח רחוק מהגבול אינו מפעיל אותה')
+
+with app.app_context():
+    user = db.session.get(User, user_id)
+    near = [v for v in user.vesetot if v.time_of_sighting == '18:45']
+    assert len(near) == 1, near
+    assert near[0].onah == 'yom', near[0].onah
+ok('הראייה נשמרה פעם אחת, ונקבעה עונת יום לפי השקיעה הרשומה')
+
+answer = yemot(menu='1', rp_menu='1', rep_when='2', rep_time='1845',
+               rep_confirm='1', rep_city_fix='2')
+assert 'go_to_folder=hangup' in answer
+with app.app_context():
+    user = db.session.get(User, user_id)
+    assert len([v for v in user.vesetot if v.time_of_sighting == '18:45']) == 1
+ok('אישור שהעיר נכונה מסיים, ואינו יוצר ראייה שנייה')
+
+answer = yemot(menu='1', rp_menu='1', rep_when='2', rep_time='1845',
+               rep_confirm='1', rep_city_fix='1')
+assert 'rep_city_new' in answer and 'ירושלים' in answer, answer
+ok('בחירת שינוי פותחת את רשימת הערים')
+
+# ירושלים בדצמבר שוקעת ב-16:37, ולכן 18:45 הופך לעונת לילה
+answer = yemot(menu='1', rp_menu='1', rep_when='2', rep_time='1845',
+               rep_confirm='1', rep_city_fix='1', rep_city_new='1')
+assert 'העיר עודכנה' in answer and 'ירושלים' in answer, answer
+assert 'העונה השתנתה' in answer, answer
+with app.app_context():
+    user = db.session.get(User, user_id)
+    near = [v for v in user.vesetot if v.time_of_sighting == '18:45']
+    assert len(near) == 1, 'נוצרה ראייה כפולה'
+    assert near[0].onah == 'layla', near[0].onah
+    assert user.location_name == 'ירושלים'
+    assert user.use_auto_times is True
+ok('החלפת העיר הפכה את העונה מיום ללילה, וללא כפילות')
+
+with app.app_context():
+    user = db.session.get(User, user_id)
+    for veeset in user.vesetot:
+        db.session.delete(veeset)
+    user.use_auto_times = False
+    user.custom_hanetz, user.custom_shkia = '06:00', '19:00'
+    db.session.commit()
+# מחזירים ראייה מלפני עשרה ימים, כדי שיהיה על מה לדווח הפסק
+answer = yemot(menu='1', rp_menu='1', rep_when='4',
                rep_date=(date.today() - timedelta(days=10)).strftime('%d%m%Y'),
                rep_time='1000', rep_confirm='1')
-assert 'נרשמה בהצלחה' in answer
-ok('ראייה נרשמה')
+assert 'נרשמה בהצלחה' in answer, answer
 
 
 print('\n=== 1 → 3 — דיווח הפסק טהרה ===')
@@ -107,13 +194,13 @@ assert 'rp_hef_when' in answer and 'הפסק אפשרי החל מ' in answer, an
 ok('מוקרא מתי ההפסק אפשרי, ואז נשאל מתי נעשה')
 
 early = (date.today() - timedelta(days=9)).strftime('%d%m%Y')
-answer = yemot(menu='1', rp_menu='3', rp_hef_when='3', rp_hef_date=early)
+answer = yemot(menu='1', rp_menu='3', rp_hef_when='4', rp_hef_date=early)
 assert 'מוקדם מדי' in answer, answer
 with app.app_context():
     assert db.session.get(User, user_id).vesetot[-1].hefsek_date is None
 ok('הפסק מוקדם מדי נדחה ואינו נשמר')
 
-answer = yemot(menu='1', rp_menu='3', rp_hef_when='1')
+answer = yemot(menu='1', rp_menu='3', rp_hef_when='2')
 assert 'ההפסק נרשם' in answer and 'הטבילה' in answer, answer
 assert 'go_to_folder=hangup' in answer
 with app.app_context():

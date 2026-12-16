@@ -127,7 +127,7 @@ client.get('/logout')
 # מסלול הטלפון
 client.get('/yemot', query_string={
     'secret': 's3cret', 'ApiPhone': PHONE_USER, 'ApiCallId': 'k1', 'pin': '1234',
-    'menu': '1', 'rp_menu': '1', 'rep_when': '3', 'rep_date': dates[2].strftime('%d%m%Y'),
+    'menu': '1', 'rp_menu': '1', 'rep_when': '4', 'rep_date': dates[2].strftime('%d%m%Y'),
     'rep_time': '1000', 'rep_confirm': '1'})
 
 with app.app_context():

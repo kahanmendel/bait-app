@@ -34,10 +34,12 @@ from models import (User, Veeset, Reminder, LeaderGroup, MINHAG_DEFAULTS,
 from logic import yemot as y
 from logic.expected import get_user_expected
 from logic.phrasing import relative_phrase
+from logic.zmanim import now_local
 from logic.tvila import calc_earliest_hefsek
 from logic import locations
 from logic.locations import PHONE_CHOICES
-from logic.onah import determine_onah_checked, hebrew_anchor_date
+from logic.onah import (determine_onah_checked, hebrew_anchor_date,
+                        near_boundary)
 from logic.pins import note_strength, validate_pin
 from logic.recalculate import recalculate_all
 
@@ -288,13 +290,18 @@ def _end(*messages):
 # מזהה מתקשר ניתן לזיוף.
 
 
-def _register_city_menu(*messages):
+def _city_menu(val_name, *messages, other_label=None):
     parts = list(messages) + [y.t('נא לבחור את העיר שלך')]
     parts += [y.t(f'ל{name} הקישי {press}')
               for press, (_, name) in sorted(PHONE_CHOICES.items())]
-    parts.append(y.t('לעיר אחרת הקישי 9, ואפשר לבחור אותה אחר כך באתר'))
-    return y.read(y.msgs(*parts), 'reg_city', max_digits=1, min_digits=1,
+    parts.append(y.t(other_label
+                     or 'לעיר אחרת הקישי 9, ואפשר לבחור אותה אחר כך באתר'))
+    return y.read(y.msgs(*parts), val_name, max_digits=1, min_digits=1,
                   digits_allowed=sorted(PHONE_CHOICES) + ['9'])
+
+
+def _register_city_menu(*messages):
+    return _city_menu('reg_city', *messages)
 
 
 def _flow_register(phone, values):
@@ -481,7 +488,17 @@ def _flow_pregnancy(user, values):
 
 
 def _flow_hefsek(user, values):
-    """דיווח שנעשה הפסק טהרה. נשמר יום ההפסק בלבד, והשאר נגזר ממנו."""
+    """
+    דיווח שנעשה הפסק טהרה. נשמר יום ההפסק בלבד, והשאר נגזר ממנו.
+
+    האפשרות הראשונה היא "עכשיו", והיא תופסת גם את היום וגם את השעה. כאן
+    הסיכון שונה מדיווח ראייה: ההפסק חייב להיעשות לפני השקיעה, ולכן אם השעה
+    כבר אחריה או קרובה לה זה נאמר במפורש, יחד עם העיר שרשומה — כי היא זו
+    שקובעת מתי השקיעה.
+    """
+    now = now_local()
+    today = now.date()
+
     last = Veeset.query.filter_by(user_id=user.id)\
                        .order_by(Veeset.gregorian_date.desc()).first()
     if last is None:
@@ -495,16 +512,21 @@ def _flow_hefsek(user, values):
             parts.append(y.msgs(y.t('כבר רשום הפסק מתאריך'),
                                 y.h_date(last.hefsek_date)))
         parts += [y.msgs(y.t('הפסק אפשרי החל מ'), _say_when(info['hefsek_date'])),
-                  y.t('להפסק שנעשה היום הקישי 1'),
-                  y.t('לאתמול הקישי 2'),
-                  y.t('לתאריך אחר הקישי 3')]
+                  y.t('להפסק שנעשה עכשיו הקישי 1'),
+                  y.t('להיום הקישי 2'),
+                  y.t('לאתמול הקישי 3'),
+                  y.t('לתאריך אחר הקישי 4')]
         return y.read(y.msgs(*parts), 'rp_hef_when', max_digits=1,
-                      min_digits=1, digits_allowed=[1, 2, 3])
+                      min_digits=1, digits_allowed=[1, 2, 3, 4])
 
+    hefsek_time = None
     if when == '1':
-        hefsek_date = date.today()
+        hefsek_date = today
+        hefsek_time = now.strftime('%H:%M')
     elif when == '2':
-        hefsek_date = date.today() - timedelta(days=1)
+        hefsek_date = today
+    elif when == '3':
+        hefsek_date = today - timedelta(days=1)
     else:
         raw = _value(values, 'rp_hef_date')
         if not raw:
@@ -516,7 +538,7 @@ def _flow_hefsek(user, values):
         if not hefsek_date:
             return _end(y.t('התאריך שהוקש אינו תקין'))
 
-    if hefsek_date > date.today():
+    if hefsek_date > today:
         return _end(y.t('לא ניתן לדווח על תאריך עתידי'))
     if hefsek_date < info['hefsek_date']:
         return _end(y.t('מוקדם מדי להפסק טהרה'),
@@ -525,34 +547,121 @@ def _flow_hefsek(user, values):
 
     # נשמר יום ההפסק בלבד. שבעה נקיים והטבילה נגזרים ממנו
     last.hefsek_date = hefsek_date
-    last.hefsek_time = info['before_shkia']
+    last.hefsek_time = hefsek_time or info['before_shkia']
     db.session.commit()
 
-    return _end(y.t('ההפסק נרשם'), y.h_date(hefsek_date),
-                y.msgs(y.t('הטבילה'),
-                       _say_when(last.tvila_date + timedelta(days=1), 'layla')))
+    parts = [y.t('ההפסק נרשם'), y.h_date(hefsek_date)]
+
+    # ההפסק חייב להיעשות לפני השקיעה, והעיר הרשומה קובעת מתי היא
+    if hefsek_time:
+        shkia = info['before_shkia']
+        which, gap = near_boundary(hefsek_time, hefsek_date, user)
+        if hefsek_time > shkia:
+            parts += [y.t('שימי לב שהשעה כבר אחרי השקיעה'),
+                      y.msgs(y.t('שהיא'), _say_time(shkia),
+                             y.t('לפי העיר'), y.t(user.location_name or 'ירושלים')),
+                      y.t('יש לוודא שההפסק נעשה לפני השקיעה')]
+        elif which == 'shkia':
+            parts += [y.msgs(y.t('השקיעה בעוד'), y.n(gap), y.t('דקות'),
+                             y.t('לפי העיר'), y.t(user.location_name or 'ירושלים')),
+                      y.t('אם את בעיר אחרת יש לעדכן אותה בהגדרות')]
+
+    parts.append(y.msgs(y.t('הטבילה'),
+                        _say_when(last.tvila_date + timedelta(days=1), 'layla')))
+    return _end(*parts)
 
 
 # ===== דיווח ראייה חדשה =====
 
+def _report_boundary_notice(user, veeset, time_str):
+    """
+    האזהרה שנשמעת כשהדיווח נפל קרוב להנץ או לשקיעה.
+
+    שם דווקא העיר הרשומה קריטית: ההפרש בין עיר לעיר הוא כמה דקות, והם
+    מספיקים כדי להפוך את העונה. לכן מציעים לתקן את העיר מיד, ולא מחכים
+    שהמשתמשת תשים לב לבד.
+    """
+    which, gap = near_boundary(time_str, veeset.gregorian_date, user)
+    if which is None:
+        return None
+
+    moment = 'נץ החמה' if which == 'hanetz' else 'שקיעה'
+    return [
+        y.t('הדיווח נקלט בהצלחה'),
+        y.msgs(y.t(f'השעה קרובה ל{moment}'), y.t('בהפרש של'), y.n(gap),
+               y.t('דקות')),
+        y.msgs(y.t('את רשומה לעיר'), y.t(user.location_name or 'ירושלים')),
+        y.t('אם את נמצאת בעיר אחרת העונה עלולה להיות שונה'),
+        y.t('לשינוי העיר הקישי 1'),
+        y.t('אם העיר נכונה הקישי 2'),
+    ]
+
+
+def _save_sighting(user, g_date, time_str, onah, reliable):
+    """
+    שומר ראייה, ולא פעמיים.
+
+    אותה שיחה יכולה להגיע לכאן שוב אחרי שהתשובה אבדה, ולכן ראייה זהה
+    לאותה משתמשת באותו תאריך ובאותה שעה אינה נוצרת מחדש.
+    """
+    existing = Veeset.query.filter_by(
+        user_id=user.id, gregorian_date=g_date,
+        time_of_sighting=time_str).first()
+    if existing is not None:
+        return existing, False
+
+    veeset = Veeset(
+        user_id=user.id,
+        gregorian_date=g_date,
+        time_of_sighting=time_str,
+        onah=onah,
+        duration_days=1,
+        onah_needs_review=not reliable,
+        notes='דיווח טלפוני',
+    )
+    db.session.add(veeset)
+    db.session.commit()
+
+    try:
+        recalculate_all(user.id)
+    except Exception:
+        current_app.logger.exception('yemot: recalculate_all failed')
+    return veeset, True
+
+
 def _flow_report(user, values):
     """
-    תהליך הדיווח מסתיים תמיד בניתוק, כדי שהערכים שנקראו בו לא יישארו
-    בשיחה ויגרמו לרישום נוסף אם המתקשרת תיכנס שוב לאותו תפריט.
+    דיווח ראייה.
+
+    האפשרות הראשונה היא "עכשיו", והיא תופסת גם את התאריך וגם את השעה, כך
+    שאין מה להקיש. שאר האפשרויות שואלות שעה.
+
+    הענף מסתיים בניתוק, חוץ ממקרה אחד: כשהשעה נפלה קרוב להנץ או לשקיעה,
+    ואז נשאלת שאלת העיר. גם אז הראייה כבר נשמרה, והנוכחות של rep_city_fix
+    היא שמונעת שמירה כפולה.
     """
+    now = now_local()
+    today = now.date()
+
     when = _value(values, 'rep_when')
     if not when:
         return y.read(
-            y.msgs(y.t('לדיווח על ראייה שהיתה היום הקישי 1'),
-                   y.t('לראייה שהיתה אתמול הקישי 2'),
-                   y.t('לתאריך אחר הקישי 3')),
-            'rep_when', max_digits=1, min_digits=1, digits_allowed=[1, 2, 3],
+            y.msgs(y.t('לדיווח על ראייה עכשיו הקישי 1'),
+                   y.t('לראייה שהיתה היום הקישי 2'),
+                   y.t('לראייה שהיתה אתמול הקישי 3'),
+                   y.t('לתאריך אחר הקישי 4')),
+            'rep_when', max_digits=1, min_digits=1,
+            digits_allowed=[1, 2, 3, 4],
         )
 
+    time_str = None
     if when == '1':
-        g_date = date.today()
+        g_date = today
+        time_str = now.strftime('%H:%M')
     elif when == '2':
-        g_date = date.today() - timedelta(days=1)
+        g_date = today
+    elif when == '3':
+        g_date = today - timedelta(days=1)
     else:
         raw_date = _value(values, 'rep_date')
         if not raw_date:
@@ -563,24 +672,59 @@ def _flow_report(user, values):
         g_date = _parse_date(raw_date)
         if not g_date:
             return _end(y.t('התאריך שהוקש אינו תקין'))
-        if g_date > date.today():
+        if g_date > today:
             return _end(y.t('לא ניתן לדווח על תאריך עתידי'))
 
-    raw_time = _value(values, 'rep_time')
-    if not raw_time:
-        return y.read(
-            y.t('נא להקיש את שעת הראייה שתי ספרות שעה ושתי ספרות דקות'),
-            'rep_time', max_digits=4, min_digits=4, typing_playback='Time',
-        )
-    time_str = _parse_time(raw_time)
-    if not time_str:
-        return _end(y.t('השעה שהוקשה אינה תקינה'))
+    if time_str is None:
+        raw_time = _value(values, 'rep_time')
+        if not raw_time:
+            return y.read(
+                y.t('נא להקיש את שעת הראייה שתי ספרות שעה ושתי ספרות דקות'),
+                'rep_time', max_digits=4, min_digits=4, typing_playback='Time',
+            )
+        time_str = _parse_time(raw_time)
+        if not time_str:
+            return _end(y.t('השעה שהוקשה אינה תקינה'))
 
     onah, onah_times = determine_onah_checked(time_str, g_date, user)
-    # התאריך העברי שמוקרא הוא של היום העברי שאליו הראייה שייכת: אחרי
-    # השקיעה זה היום הבא
     anchor = hebrew_anchor_date(time_str, g_date, user)
 
+    # ===== תיקון עיר אחרי שהדיווח כבר נשמר =====
+    city_fix = _value(values, 'rep_city_fix')
+    if city_fix is not None:
+        veeset, _created = _save_sighting(user, g_date, time_str, onah,
+                                          onah_times.reliable)
+        if city_fix != '1':
+            return _end(y.t('הדיווח נשמר'), y.t(_onah_name(veeset.onah)))
+
+        chosen = _value(values, 'rep_city_new')
+        if not chosen:
+            return _city_menu(
+                'rep_city_new',
+                y.msgs(y.t('העיר הרשומה כעת'), y.t(user.location_name or 'ירושלים')),
+                other_label='להשארת העיר הקישי 9')
+        if chosen == '9':
+            return _end(y.t('העיר לא שונתה'), y.t(_onah_name(veeset.onah)))
+
+        locations.apply_to(user, PHONE_CHOICES[chosen][0])
+        new_onah, new_times = determine_onah_checked(time_str, g_date, user)
+        changed = new_onah != veeset.onah
+        veeset.onah = new_onah
+        veeset.onah_needs_review = not new_times.reliable
+        db.session.commit()
+        try:
+            recalculate_all(user.id)
+        except Exception:
+            current_app.logger.exception('yemot: recalculate after city change')
+
+        parts = [y.msgs(y.t('העיר עודכנה ל'), y.t(user.location_name))]
+        if changed:
+            parts += [y.t('והעונה השתנתה ל'), y.t(_onah_name(new_onah))]
+        else:
+            parts.append(y.msgs(y.t('העונה נשארה'), y.t(_onah_name(new_onah))))
+        return _end(*parts)
+
+    # ===== אישור לפני הרישום =====
     confirm = _value(values, 'rep_confirm')
     if not confirm:
         return y.read(
@@ -599,27 +743,16 @@ def _flow_report(user, values):
     if confirm != '1':
         return _end(y.t('הדיווח בוטל'))
 
-    veeset = Veeset(
-        user_id=user.id,
-        gregorian_date=g_date,
-        time_of_sighting=time_str,
-        onah=onah,
-        duration_days=1,
-        onah_needs_review=not onah_times.reliable,
-        notes='דיווח טלפוני',
-    )
-    db.session.add(veeset)
-    db.session.commit()
+    veeset, _created = _save_sighting(user, g_date, time_str, onah,
+                                      onah_times.reliable)
 
-    try:
-        recalculate_all(user.id)
-    except Exception:
-        current_app.logger.exception('yemot: recalculate_all failed')
+    notice = _report_boundary_notice(user, veeset, time_str)
+    if notice:
+        return y.read(y.msgs(*notice), 'rep_city_fix', max_digits=1,
+                      min_digits=1, digits_allowed=[1, 2])
 
     parts = [y.t('הראייה נרשמה בהצלחה בתאריך'), y.h_date(anchor),
              y.t(_onah_name(onah))]
-    # לא משתיקים חישוב עונה שנעשה בלי זמן מדויק — המתקשרת שומעת זאת,
-    # הרשומה מסומנת לאימות, ומנהל המערכת מקבל התראה
     if not onah_times.reliable:
         parts.append(y.t('העונה נקבעה בלי זמן מדויק ויש לאמת אותה באתר'))
     return _end(*parts)
