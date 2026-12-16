@@ -79,36 +79,36 @@ check('ask pin', call(client), ['read=', 'pin,no,8,4,7,No,no,no,,,3,,,'])
 check('bad pin', call(client, pin='9999'), ['שגוי', 'go_to_folder=hangup'])
 check('main menu', call(client, pin='1234'),
       ['שלום שרה', 'menu,no,1,1,7,No,no,no,,1.2.3.4.5.6.9,,,,'])
-check('last, empty', call(client, pin='1234', menu='3'),
+check('last, empty', call(client, pin='1234', menu='3', sg_menu='1'),
       ['אין ראיות רשומות', 'menu,no'])
 
-check('report step when', call(client, pin='1234', menu='1'),
+check('report step when', call(client, pin='1234', menu='1', rp_menu='1'),
       ['rep_when,no,1,1,7,No,no,no,,1.2.3,,,,'])
-check('report step time', call(client, pin='1234', menu='1', rep_when='1'),
+check('report step time', call(client, pin='1234', menu='1', rp_menu='1', rep_when='1'),
       ['rep_time,no,4,4,7,Time,'])
-check('report confirm', call(client, pin='1234', menu='1', rep_when='1', rep_time='1430'),
+check('report confirm', call(client, pin='1234', menu='1', rp_menu='1', rep_when='1', rep_time='1430'),
       ['rep_confirm', 'dateH-', 'n-14', 'n-30'])
-check('report cancel', call(client, pin='1234', menu='1', rep_when='1',
+check('report cancel', call(client, pin='1234', menu='1', rp_menu='1', rep_when='1',
                             rep_time='1430', rep_confirm='2'),
       ['בוטל', 'go_to_folder=hangup'])
-check('report bad time', call(client, pin='1234', menu='1', rep_when='1', rep_time='9999'),
+check('report bad time', call(client, pin='1234', menu='1', rp_menu='1', rep_when='1', rep_time='9999'),
       ['אינה תקינה'])
-check('report future date', call(client, pin='1234', menu='1', rep_when='3',
+check('report future date', call(client, pin='1234', menu='1', rp_menu='1', rep_when='3',
                                  rep_date='01019999'),
       ['עתידי'])
 # עם typing_playback_mode ימות מחזירה את הערך מפורמט ולא כספרות גולמיות
-check('formatted time from yemot', call(client, pin='1234', menu='1',
+check('formatted time from yemot', call(client, pin='1234', menu='1', rp_menu='1',
                                         rep_when='1', rep_time='10-10'),
       ['rep_confirm', 'n-10'])
-assert 'אינה תקינה' not in call(client, pin='1234', menu='1',
+assert 'אינה תקינה' not in call(client, pin='1234', menu='1', rp_menu='1',
                                 rep_when='1', rep_time='00-05')
-check('formatted date from yemot', call(client, pin='1234', menu='1',
+check('formatted date from yemot', call(client, pin='1234', menu='1', rp_menu='1',
                                         rep_when='3', rep_date='01-01-2026',
                                         rep_time='08-30'),
       ['rep_confirm', 'dateH-'])
 print('  ok  formatted Date and Time values are accepted')
 
-check('report save', call(client, pin='1234', menu='1', rep_when='1',
+check('report save', call(client, pin='1234', menu='1', rp_menu='1', rep_when='1',
                           rep_time='1430', rep_confirm='1'),
       ['נרשמה בהצלחה', 'עונת יום', 'go_to_folder=hangup'])
 
@@ -121,10 +121,11 @@ with app.app_context():
     print('\n--- DB --- saved:', saved[0].gregorian_date, saved[0].time_of_sighting,
           saved[0].onah)
 
-check('last', call(client, pin='1234', menu='3'),
-      ['האחרונה', 'dateH-', 'menu,no'])
+# הראייה נשמרה היום, ולכן היא נאמרת בניסוח יחסי ולא בתאריך מלא
+check('last', call(client, pin='1234', menu='3', sg_menu='1'),
+      ['האחרונה', 'היום', 'menu,no'])
 check('upcoming', call(client, pin='1234', menu='2'),
-      ['ימי הפרישה הקרובים', 'menu,no'])
+      ['יום הפרישה הבא', 'menu,no'])
 check('reminders', call(client, pin='1234', menu='4'),
       ['אין תזכורות', 'menu,no'])
 check('exit', call(client, pin='1234', menu='9'), ['להתראות', 'go_to_folder=hangup'])
@@ -183,14 +184,19 @@ with app.app_context():
 
 print('\n=== חזרה לתפריט מול ניתוק ===')
 # ענף שקורא מידע חוזר לתפריט, וחייב לשאול אותו מחדש עם re_enter=no
-for choice in ('2', '3', '4'):
+for choice in ('2', '4'):
     answer = call(client, pin='1234', menu=choice)
     assert 'menu,no,' in answer, f'menu={choice} must re-ask the menu: {answer}'
     assert 'menu,yes' not in answer, f'menu={choice} would reuse the old choice'
+for params in ({'menu': '3', 'sg_menu': '1'}, {'menu': '3', 'sg_menu': '2'}):
+    answer = call(client, pin='1234', **params)
+    assert 'menu,no,' in answer, f'{params} must re-ask the menu: {answer}'
+    assert 'menu,yes' not in answer
 print('  ok  ענפי קריאה חוזרים לתפריט ושואלים מחדש')
 
 # ענף שכותב נתונים חייב לנתק, אחרת ערכי הביניים שלו יגרמו לכתיבה נוספת
-for params in ({'menu': '1', 'rep_when': '1', 'rep_time': '1430', 'rep_confirm': '1'},
+for params in ({'menu': '1', 'rp_menu': '1', 'rep_when': '1',
+                'rep_time': '1430', 'rep_confirm': '1'},
                {'menu': '5', 'rem_title': '3', 'rem_when': '1', 'rem_time': '0900'},
                {'menu': '6', 'set_menu': '4', 'set_value': '1'}):
     answer = call(client, pin='1234', **params)

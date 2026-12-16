@@ -174,17 +174,17 @@ def yemot(**params):
 
 
 yesterday = date.today() - timedelta(days=1)
-answer = yemot(menu='1', rep_when='2', rep_time='2100')
+answer = yemot(menu='1', rp_menu='1', rep_when='2', rep_time='2100')
 expected_hebrew = (yesterday + timedelta(days=1)).strftime('%d/%m/%Y')
 assert f'dateH-{expected_hebrew}' in answer, answer
 assert 'עונת לילה' in answer
 ok(f'דיווח על 21:00 אתמול — מוקרא התאריך העברי של {expected_hebrew}')
 
-answer = yemot(menu='1', rep_when='2', rep_time='1000')
+answer = yemot(menu='1', rp_menu='1', rep_when='2', rep_time='1000')
 assert f'dateH-{yesterday.strftime("%d/%m/%Y")}' in answer, answer
 ok('דיווח על 10:00 אתמול — מוקרא התאריך העברי של אותו יום')
 
-answer = yemot(menu='1', rep_when='2', rep_time='2100', rep_confirm='1')
+answer = yemot(menu='1', rp_menu='1', rep_when='2', rep_time='2100', rep_confirm='1')
 assert f'dateH-{expected_hebrew}' in answer
 with app.app_context():
     saved = Veeset.query.filter_by(user_id=user_id,
@@ -194,9 +194,11 @@ with app.app_context():
     assert saved.hebrew_date_str == saved.hebrew_date_str
 ok('הראייה נשמרה בתאריך הלועזי שלה, והתאריך העברי הוא של היום הבא')
 
-answer = yemot(menu='3')
-assert f'dateH-{expected_hebrew}' in answer, answer
-ok('הקראת הראייה האחרונה משתמשת באותו תאריך עברי')
+# הראייה מאתמול ב-21:00 שייכת ליום העברי של היום, ולכן היא נאמרת
+# בניסוח יחסי ולא בתאריך מלא
+answer = yemot(menu='3', sg_menu='1')
+assert 'הלילה' in answer, answer
+ok('הקראת הראייה האחרונה אומרת הלילה, לפי היום העברי שאליו היא שייכת')
 
 
 print('\n\nALL ONAH SHIFT TESTS PASSED')

@@ -24,7 +24,8 @@ os.environ['YEMOT_API_SECRET'] = 'SECRET'
 
 from main import create_app
 from extensions import db
-from models import User, Veeset, Reminder, Community, LeaderGroup
+from models import (User, Veeset, Reminder, Community, LeaderGroup,
+                    generate_join_code)
 from logic.yemot import read as build_read
 
 app = create_app()
@@ -42,9 +43,11 @@ with app.app_context():
                           minhag_tikou=True)
     db.session.add(community)
     db.session.commit()
-    group = LeaderGroup(community_id=community.id, name='הרב דוגמה')
+    group = LeaderGroup(community_id=community.id, name='הרב דוגמה',
+                        join_code=generate_join_code())
     db.session.add(group)
     db.session.commit()
+    JOIN_CODE = group.join_code
 
     woman = User(phone=USER, phone_husband=HUSBAND, name='שרה', is_approved=True,
                  group_id=group.id, use_auto_times=False,
@@ -64,9 +67,12 @@ with app.app_context():
     db.session.add_all([woman, leader, pending, rejected])
     db.session.commit()
 
-    db.session.add(Veeset(user_id=woman.id,
-                          gregorian_date=date.today() - timedelta(days=20),
-                          time_of_sighting='10:30', onah='yom', duration_days=1))
+    sighting = Veeset(user_id=woman.id,
+                      gregorian_date=date.today() - timedelta(days=20),
+                      time_of_sighting='10:30', onah='yom', duration_days=1)
+    sighting.hefsek_date = date.today() - timedelta(days=16)
+    sighting.hefsek_time = '19:00'
+    db.session.add(sighting)
     db.session.add(Reminder(user_id=woman.id, type='personal', title='טבילה',
                             gregorian_date=date.today() + timedelta(days=3),
                             time_of_day='20:00', active=True))
@@ -242,15 +248,33 @@ A(block('מספר שאינו מוכר במערכת',
         call(UNKNOWN),
         note='כל מספר שאינו רשום לא כאישה ולא כבעל מגיע למסלול ההרשמה.',
         params={'ApiPhone': UNKNOWN}))
-A(block('הרשמה — בחירת קוד אישי',
+A(block('הרשמה — קוד ההצטרפות לקבוצה',
         call(UNKNOWN, reg_start='1'),
+        note='הקוד מתקבל מהמדריך, ומשייך לקבוצה בלבד. הוא **אינו מאשר** את החשבון.',
         params={'reg_start': '1'}))
+A(block('הרשמה — קוד הצטרפות שאינו מוכר',
+        call(UNKNOWN, reg_start='1', reg_code='000000'),
+        params={'reg_code': '000000'}))
+A(block('הרשמה — בחירת עיר',
+        call(UNKNOWN, reg_start='1', reg_code=JOIN_CODE),
+        note='העיר קובעת את הנץ ואת השקיעה, ולכן את העונה. בטלפון מוצעות שמונה ערים, והשאר באתר.',
+        params={'reg_code': '<קוד הקבוצה>'}))
+A(block('הרשמה — בחירת קוד אישי',
+        call(UNKNOWN, reg_start='1', reg_code=JOIN_CODE, reg_city='1'),
+        params={'reg_city': '1'}))
+A(block('הרשמה — קוד אישי קל נדחה, עם הזדמנות שנייה',
+        call(UNKNOWN, reg_start='1', reg_code=JOIN_CODE, reg_city='1',
+             reg_pin='1234'),
+        note='הדחייה מסבירה למה. שני קודים קלים ברצף מסיימים את השיחה.',
+        params={'reg_pin': '1234'}))
 A(block('הרשמה — אימות הקוד',
-        call(UNKNOWN, reg_start='1', reg_pin='4321'),
-        params={'reg_start': '1', 'reg_pin': '4321'}))
+        call(UNKNOWN, reg_start='1', reg_code=JOIN_CODE, reg_city='1',
+             reg_pin='5073'),
+        params={'reg_pin': '5073'}))
 A(block('הרשמה — הקודים אינם זהים',
-        call(UNKNOWN, reg_start='1', reg_pin='4321', reg_pin2='9999'),
-        params={'reg_pin2': '9999'}))
+        call(UNKNOWN, reg_start='1', reg_code=JOIN_CODE, reg_city='1',
+             reg_pin='5073', reg_pin_confirm='9999'),
+        params={'reg_pin_confirm': '9999'}))
 A(block('הרשמה — ויתור על הרשמה',
         call(UNKNOWN, reg_start='2'),
         params={'reg_start': '2'}))
@@ -276,16 +300,28 @@ A(block('התפריט הראשי',
         note='נשמע אחרי קוד תקין, ואליו חוזרים מכל ענף שרק קורא מידע.',
         params={'pin': '1234'}))
 
-A('## 2 — ימי פרישה קרובים\n')
-A(block('הקראת ימי הפרישה הקרובים',
+A('## 2 — ימי פרישה וטבילה\n')
+A(block('הטבילה ואז ימי הפרישה',
         call(USER, pin='1234', menu='2'),
-        note='עד שלושה ימים קרובים, ואז חזרה לתפריט. החישוב זהה לזה של הלוח באתר.',
+        note='קודם הטבילה עם ספירת הימים אליה, ואז יום הפרישה הבא ואחריו. תאריך קרוב נאמר בניסוח יחסי ולא בתאריך מלא.',
         params={'menu': '2'}))
 
-A('## 3 — פרטי הראייה האחרונה\n')
-A(block('הקראת הראייה האחרונה',
+A('## 3 — ראיות אחרונות\n')
+A(block('תת התפריט',
         call(USER, pin='1234', menu='3'),
         params={'menu': '3'}))
+A(block('3 → 1 — הראייה האחרונה',
+        call(USER, pin='1234', menu='3', sg_menu='1'),
+        params={'sg_menu': '1'}))
+A(block('3 → 2 — שלוש הראיות האחרונות',
+        call(USER, pin='1234', menu='3', sg_menu='2'),
+        params={'sg_menu': '2'}))
+A(block('3 → 3 — בחירת טווח',
+        call(USER, pin='1234', menu='3', sg_menu='3'),
+        params={'sg_menu': '3'}))
+A(block('3 → 3 — ראיות בחצי שנה האחרונה',
+        call(USER, pin='1234', menu='3', sg_menu='3', sg_range='1'),
+        params={'sg_range': '1'}))
 
 A('## 4 — תזכורות קרובות\n')
 A(block('הקראת התזכורות הקרובות',
@@ -348,27 +384,38 @@ A(block('התזכורת נקבעה',
         note='ענף כותב — מסתיים בניתוק.',
         params={'rem_time': '2000'}))
 
-A('## 1 — דיווח ראייה חדשה\n')
-A(block('מתי הייתה הראייה',
+A('## 1 — דיווחים ועדכונים\n')
+A(block('תת התפריט',
         call(USER, pin='1234', menu='1'),
         params={'menu': '1'}))
+A(block('1 → 2 — הריון',
+        call(USER, pin='1234', menu='1', rp_menu='2'),
+        note='אם כבר רשום הריון, מוצע כאן לסיים אותו במקום להתחיל.',
+        params={'rp_menu': '2'}))
+A(block('1 → 3 — דיווח הפסק טהרה',
+        call(USER, pin='1234', menu='1', rp_menu='3'),
+        note='מוקרא מתי ההפסק אפשרי. הפסק מוקדם מהיום הזה נדחה.',
+        params={'rp_menu': '3'}))
+A(block('1 → 1 — מתי הייתה הראייה',
+        call(USER, pin='1234', menu='1', rp_menu='1'),
+        params={'rp_menu': '1'}))
 A(block('תאריך אחר',
-        call(USER, pin='1234', menu='1', rep_when='3'),
+        call(USER, pin='1234', menu='1', rp_menu='1', rep_when='3'),
         note='`צורת השמעה = Date` גורמת לימות להחזיר את הערך מפורמט, ולכן הקוד מסנן כל תו שאינו ספרה.',
         params={'rep_when': '3'}))
 A(block('שעת הראייה',
-        call(USER, pin='1234', menu='1', rep_when='1'),
+        call(USER, pin='1234', menu='1', rp_menu='1', rep_when='1'),
         params={'rep_when': '1'}))
 A(block('אישור לפני הרישום',
-        call(USER, pin='1234', menu='1', rep_when='1', rep_time='1030'),
+        call(USER, pin='1234', menu='1', rp_menu='1', rep_when='1', rep_time='1030'),
         note='העונה מחושבת מהנץ ומהשקיעה האמיתיים של המיקום, ומוקראת לפני הרישום.',
         params={'rep_time': '1030'}))
 A(block('ביטול הדיווח',
-        call(USER, pin='1234', menu='1', rep_when='1', rep_time='1030',
-             rep_confirm='2'),
+        call(USER, pin='1234', menu='1', rp_menu='1', rep_when='1',
+             rep_time='1030', rep_confirm='2'),
         params={'rep_confirm': '2'}))
 A(block('הראייה נרשמה',
-        call(USER, pin='1234', menu='1', rep_when='1', rep_time='1030',
+        call(USER, pin='1234', menu='1', rp_menu='1', rep_when='1', rep_time='1030',
              rep_confirm='1'),
         note='ענף כותב — מסתיים בניתוק. אם העונה נקבעה בלי זמן מדויק נוספת כאן הודעה שיש לאמת אותה.',
         params={'rep_confirm': '1'}))
@@ -462,8 +509,19 @@ VARIABLES = [
     ('pin', 'זיהוי', 'הקוד האישי', '4–8', '3 ניסיונות'),
     ('menu', 'כניסה רגילה', 'התפריט הראשי', '1', '1,2,3,4,5,6,9'),
     ('reg_start', 'הרשמה', 'להירשם או לסיים', '1', '1,2'),
+    ('reg_code', 'הרשמה', 'קוד ההצטרפות לקבוצה', '4–12', ''),
+    ('reg_city', 'הרשמה', 'בחירת עיר', '1', '1–8, 9 לאחרת'),
     ('reg_pin', 'הרשמה', 'בחירת קוד', '4–8', ''),
-    ('reg_pin2', 'הרשמה', 'אימות הקוד', '4–8', ''),
+    ('reg_pin_2nd', 'הרשמה', 'בחירת קוד אחרי דחייה', '4–8', ''),
+    ('reg_pin_confirm', 'הרשמה', 'אימות הקוד', '4–8', ''),
+    ('rp_menu', 'דיווחים ועדכונים', 'ראייה, הריון, או הפסק', '1', '1,2,3'),
+    ('rp_preg_start', 'הריון', 'מהראייה האחרונה או תאריך', '1', '1,2'),
+    ('rp_preg_date', 'הריון', 'תאריך תחילת ההריון', '8', 'Date'),
+    ('rp_preg_end', 'הריון', 'לסיים או להשאיר', '1', '1,2'),
+    ('rp_hef_when', 'הפסק טהרה', 'היום, אתמול או תאריך', '1', '1,2,3'),
+    ('rp_hef_date', 'הפסק טהרה', 'תאריך ההפסק', '8', 'Date'),
+    ('sg_menu', 'ראיות אחרונות', 'אחת, שלוש, או טווח', '1', '1,2,3'),
+    ('sg_range', 'ראיות אחרונות', 'חצי שנה, שנה, שנתיים', '1', '1,2,3'),
     ('rep_when', 'דיווח ראייה', 'היום, אתמול או תאריך אחר', '1', '1,2,3'),
     ('rep_date', 'דיווח ראייה', 'תאריך הראייה', '8', 'Date'),
     ('rep_time', 'דיווח ראייה', 'שעת הראייה', '4', 'Time'),

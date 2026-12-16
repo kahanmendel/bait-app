@@ -193,7 +193,7 @@ recorder = Recorder()
 onah_module.send_alert = recorder
 try:
     answer = client.get('/yemot', query_string={
-        **base, 'menu': '1', 'rep_when': '1', 'rep_time': '1730',
+        **base, 'menu': '1', 'rp_menu': '1', 'rep_when': '1', 'rep_time': '1730',
         'rep_confirm': '1'}).get_data(as_text=True)
 finally:
     onah_module.send_alert = original_alert

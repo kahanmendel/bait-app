@@ -320,7 +320,7 @@ def check_tts(label, text):
 answer = yemot(LEADER, pin='1234')
 check_tts('leader menu', answer)
 assert 'ניהול הקבוצה' in answer and 'ld_menu' in answer
-assert 'לדיווח ראייה חדשה' not in answer
+assert 'לדיווחים ועדכונים' not in answer
 ok('מדריך מקבל תפריט ניהול ולא את התפריט האישי')
 
 answer = yemot(LEADER, pin='1234', ld_menu='1')
@@ -380,11 +380,11 @@ assert 'ההחרגה' in answer and 'בוטלה' in answer
 ok('ביטול ההחרגה מהטלפון')
 
 answer = yemot(LEADER, pin='1234', ld_menu='8')
-assert 'לדיווח ראייה חדשה' in answer
+assert 'לדיווחים ועדכונים' in answer
 ok('הקשה 8 מעבירה את המדריך לתפריט האישי שלו')
 
 answer = yemot(CLOSED_USER, pin='1234')
-assert 'לדיווח ראייה חדשה' in answer and 'ניהול הקבוצה' not in answer
+assert 'לדיווחים ועדכונים' in answer and 'ניהול הקבוצה' not in answer
 ok('משתמשת רגילה אינה רואה את תפריט הניהול')
 
 answer = yemot(LEADER, pin='1234', **{'ld_menu': '1'})

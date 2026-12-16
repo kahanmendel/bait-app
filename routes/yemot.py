@@ -33,6 +33,8 @@ from models import (User, Veeset, Reminder, LeaderGroup, MINHAG_DEFAULTS,
                     SOURCE_NAMES, normalize_phone)
 from logic import yemot as y
 from logic.expected import get_user_expected
+from logic.phrasing import relative_phrase
+from logic.tvila import calc_earliest_hefsek
 from logic import locations
 from logic.locations import PHONE_CHOICES
 from logic.onah import determine_onah_checked, hebrew_anchor_date
@@ -171,16 +173,6 @@ def _say_time(time_str):
     return y.msgs(y.n(hour), y.t('בדיוק'))
 
 
-def _describe_expected(item):
-    """בונה רצף הודעות לתיאור יום פרישה אחד."""
-    name = VESET_TYPE_NAMES.get(item['type'], 'יום פרישה')
-    parts = [y.h_date(item['gregorian_date']), y.t(name)]
-    if item['type'] in HAFLAGAH_TYPES and item.get('haflagah_days'):
-        parts += [y.n(item['haflagah_days']), y.t('ימים')]
-    parts.append(y.t(_onah_name(item.get('onah'))))
-    return y.msgs(*parts)
-
-
 # ===== נקודת הכניסה =====
 
 @yemot_bp.route('/yemot', methods=['GET', 'POST'])
@@ -243,11 +235,11 @@ def yemot_gateway():
         return _reply(_end(y.t('אירעה תקלה'), y.t('נא להתקשר שוב')))
 
     if menu == '1':
-        return _reply(_flow_report(user, values))
+        return _reply(_flow_reports(user, values))
     if menu == '2':
         return _reply(_flow_upcoming(user))
     if menu == '3':
-        return _reply(_flow_last(user))
+        return _reply(_flow_sightings(user, values))
     if menu == '4':
         return _reply(_flow_reminders(user))
     if menu == '5':
@@ -271,9 +263,9 @@ def _main_menu(*messages, greet=None):
     if greet:
         parts.insert(0, y.t('שלום ' + greet))
     parts += [
-        y.t('לדיווח ראייה חדשה הקישי 1'),
-        y.t('לימי פרישה קרובים הקישי 2'),
-        y.t('לפרטי הראייה האחרונה הקישי 3'),
+        y.t('לדיווחים ועדכונים הקישי 1'),
+        y.t('לימי פרישה ולטבילה הקישי 2'),
+        y.t('לראיות אחרונות הקישי 3'),
         y.t('לתזכורות קרובות הקישי 4'),
         y.t('להוספת תזכורת הקישי 5'),
         y.t('להגדרות הקישי 6'),
@@ -405,7 +397,143 @@ def _flow_register(phone, values):
     return _end(*parts)
 
 
-# ===== 1 — דיווח ראייה חדשה =====
+# ===== 1 — דיווחים ועדכונים =====
+
+
+def _flow_reports(user, values):
+    """תת תפריט הדיווחים: ראייה, הריון, והפסק טהרה."""
+    choice = _value(values, 'rp_menu')
+    if not choice:
+        return y.read(
+            y.msgs(y.t('לדיווח ראייה חדשה הקישי 1'),
+                   y.t('לדיווח על הריון או סיומו הקישי 2'),
+                   y.t('לדיווח על הפסק טהרה הקישי 3')),
+            'rp_menu', max_digits=1, min_digits=1, digits_allowed=[1, 2, 3],
+        )
+    if choice == '1':
+        return _flow_report(user, values)
+    if choice == '2':
+        return _flow_pregnancy(user, values)
+    return _flow_hefsek(user, values)
+
+
+def _flow_pregnancy(user, values):
+    """התחלת הריון או סיומו. שניהם משנים נתונים ולכן מסתיימים בניתוק."""
+    if user.pregnancy_active:
+        answer = _value(values, 'rp_preg_end')
+        if not answer:
+            parts = [y.msgs(y.t('רשום הריון מתאריך'),
+                            y.g_date(user.pregnancy_start_date))]
+            if user.pregnancy_vesetot_cancelled_at:
+                parts.append(y.t('והווסתות מבוטלות'))
+            else:
+                parts.append(y.t('הווסתות יתבטלו לאחר תשעים יום'))
+            parts += [y.t('לסיום ההריון הקישי 1'), y.t('להשארה כמו שהוא הקישי 2')]
+            return y.read(y.msgs(*parts), 'rp_preg_end', max_digits=1,
+                          min_digits=1, digits_allowed=[1, 2])
+        if answer != '1':
+            return _end(y.t('ההריון נשאר רשום'))
+
+        user.pregnancy_active = False
+        user.pregnancy_start_date = None
+        user.pregnancy_due_date = None
+        user.pregnancy_vesetot_cancelled_at = None
+        db.session.commit()
+        try:
+            recalculate_all(user.id)
+        except Exception:
+            current_app.logger.exception('yemot: recalculate after pregnancy end')
+        return _end(y.t('ההריון הוסר'), y.t('ימי הפרישה חוזרים לחישוב הרגיל'))
+
+    when = _value(values, 'rp_preg_start')
+    if not when:
+        return y.read(
+            y.msgs(y.t('לדיווח על תחילת הריון מהראייה האחרונה הקישי 1'),
+                   y.t('לתאריך אחר הקישי 2')),
+            'rp_preg_start', max_digits=1, min_digits=1, digits_allowed=[1, 2])
+
+    if when == '1':
+        last = Veeset.query.filter_by(user_id=user.id)\
+                           .order_by(Veeset.gregorian_date.desc()).first()
+        if last is None:
+            return _end(y.t('אין ראיות רשומות'), y.t('נא לבחור תאריך'))
+        start = last.gregorian_date
+    else:
+        raw = _value(values, 'rp_preg_date')
+        if not raw:
+            return y.read(
+                y.t('נא להקיש את התאריך שתי ספרות יום שתי ספרות חודש וארבע ספרות שנה'),
+                'rp_preg_date', max_digits=8, min_digits=8,
+                typing_playback='Date')
+        start = _parse_date(raw)
+        if not start:
+            return _end(y.t('התאריך שהוקש אינו תקין'))
+        if start > date.today():
+            return _end(y.t('לא ניתן לדווח על תאריך עתידי'))
+
+    user.pregnancy_start_date = start
+    user.pregnancy_due_date = start + timedelta(weeks=40)
+    user.pregnancy_active = True
+    user.pregnancy_vesetot_cancelled_at = None
+    db.session.commit()
+    return _end(y.t('ההריון נרשם מתאריך'), y.h_date(start),
+                y.t('הווסתות יתבטלו לאחר תשעים יום'))
+
+
+def _flow_hefsek(user, values):
+    """דיווח שנעשה הפסק טהרה. נשמר יום ההפסק בלבד, והשאר נגזר ממנו."""
+    last = Veeset.query.filter_by(user_id=user.id)\
+                       .order_by(Veeset.gregorian_date.desc()).first()
+    if last is None:
+        return _end(y.t('אין ראיות רשומות'), y.t('יש לדווח קודם על ראייה'))
+
+    info = calc_earliest_hefsek(last, user)
+    when = _value(values, 'rp_hef_when')
+    if not when:
+        parts = [y.msgs(y.t('לראייה מתאריך'), y.h_date(last.hebrew_anchor))]
+        if last.hefsek_date:
+            parts.append(y.msgs(y.t('כבר רשום הפסק מתאריך'),
+                                y.h_date(last.hefsek_date)))
+        parts += [y.msgs(y.t('הפסק אפשרי החל מ'), _say_when(info['hefsek_date'])),
+                  y.t('להפסק שנעשה היום הקישי 1'),
+                  y.t('לאתמול הקישי 2'),
+                  y.t('לתאריך אחר הקישי 3')]
+        return y.read(y.msgs(*parts), 'rp_hef_when', max_digits=1,
+                      min_digits=1, digits_allowed=[1, 2, 3])
+
+    if when == '1':
+        hefsek_date = date.today()
+    elif when == '2':
+        hefsek_date = date.today() - timedelta(days=1)
+    else:
+        raw = _value(values, 'rp_hef_date')
+        if not raw:
+            return y.read(
+                y.t('נא להקיש את תאריך ההפסק שתי ספרות יום שתי ספרות חודש וארבע ספרות שנה'),
+                'rp_hef_date', max_digits=8, min_digits=8,
+                typing_playback='Date')
+        hefsek_date = _parse_date(raw)
+        if not hefsek_date:
+            return _end(y.t('התאריך שהוקש אינו תקין'))
+
+    if hefsek_date > date.today():
+        return _end(y.t('לא ניתן לדווח על תאריך עתידי'))
+    if hefsek_date < info['hefsek_date']:
+        return _end(y.t('מוקדם מדי להפסק טהרה'),
+                    y.msgs(y.t('אפשר להפסיק החל מ'),
+                           _say_when(info['hefsek_date'])))
+
+    # נשמר יום ההפסק בלבד. שבעה נקיים והטבילה נגזרים ממנו
+    last.hefsek_date = hefsek_date
+    last.hefsek_time = info['before_shkia']
+    db.session.commit()
+
+    return _end(y.t('ההפסק נרשם'), y.h_date(hefsek_date),
+                y.msgs(y.t('הטבילה'),
+                       _say_when(last.tvila_date + timedelta(days=1), 'layla')))
+
+
+# ===== דיווח ראייה חדשה =====
 
 def _flow_report(user, values):
     """
@@ -497,7 +625,63 @@ def _flow_report(user, values):
     return _end(*parts)
 
 
-# ===== 2 — ימי פרישה קרובים =====
+# ===== 2 — ימי פרישה וטבילה =====
+
+
+def _say_when(target, onah=None):
+    """
+    מתי, בניסוח שנוח לקליטה בשיחה.
+
+    ליום קרוב ניסוח יחסי, ולתאריך רחוק התאריך העברי המלא. ראה
+    logic/phrasing.py.
+    """
+    phrase = relative_phrase(target, onah)
+    if phrase:
+        return y.t(phrase)
+    return y.h_date(target)
+
+
+def _describe_expected(item):
+    """בונה רצף הודעות לתיאור יום פרישה אחד."""
+    name = VESET_TYPE_NAMES.get(item['type'], 'יום פרישה')
+    parts = [_say_when(item['gregorian_date'], item.get('onah')), y.t(name)]
+    if item['type'] in HAFLAGAH_TYPES and item.get('haflagah_days'):
+        parts += [y.n(item['haflagah_days']), y.t('ימים')]
+    parts.append(y.t(_onah_name(item.get('onah'))))
+    return y.msgs(*parts)
+
+
+def _tvila_messages(vesetot):
+    """
+    מה שיש לומר על הטבילה ועל ההפסק, אם יש.
+
+    ליל הטבילה נופל בערב של היום הלועזי השביעי לשבעה נקיים, ולכן היום העברי
+    שלו הוא יום אחרי — וזה מה שמועבר לניסוח כדי שייאמר "ליל" הנכון.
+    """
+    if not vesetot:
+        return []
+    last = vesetot[-1]
+    today = date.today()
+
+    if last.hefsek_date and last.tvila_date:
+        if last.tvila_date >= today:
+            left = (last.tvila_date - today).days
+            parts = [y.msgs(y.t('הטבילה'),
+                            _say_when(last.tvila_date + timedelta(days=1),
+                                      'layla'))]
+            if left > 0:
+                parts.append(y.msgs(y.t('בעוד'), y.n(left), y.t('ימים')))
+            return parts
+        return [y.t('הטבילה כבר עברה')]
+
+    # לא נרשם הפסק — אומרים מתי אפשר לעשות אותו
+    info = calc_earliest_hefsek(last, last.user)
+    if info['hefsek_date'] >= today:
+        return [y.msgs(y.t('הפסק טהרה אפשרי'),
+                       _say_when(info['hefsek_date']),
+                       y.t('לפני השקיעה'))]
+    return [y.t('אפשר לעשות הפסק טהרה')]
+
 
 def _flow_upcoming(user):
     # אותו חישוב שהלוח הראשי מציג — כולל קבועות וביטול ווסתות בהריון
@@ -505,32 +689,89 @@ def _flow_upcoming(user):
     if not vesetot:
         return _main_menu(y.t('אין ראיות רשומות במערכת'))
 
+    parts = list(_tvila_messages(vesetot))
+
     today = date.today()
     upcoming = [e for e in expected if e['gregorian_date'] >= today][:UPCOMING_LIMIT]
     if not upcoming:
-        return _main_menu(y.t('אין ימי פרישה קרובים'),
-                          y.t('יתכן שהראייה האחרונה ישנה ויש לדווח על ראייה חדשה'))
+        parts += [y.t('אין ימי פרישה קרובים'),
+                  y.t('יתכן שהראייה האחרונה ישנה ויש לדווח על ראייה חדשה')]
+        return _main_menu(*parts)
 
-    parts = [y.t('ימי הפרישה הקרובים')]
-    parts += [_describe_expected(item) for item in upcoming]
+    parts.append(y.t('יום הפרישה הבא'))
+    parts.append(_describe_expected(upcoming[0]))
+    if len(upcoming) > 1:
+        parts.append(y.t('ואחריו'))
+        parts += [_describe_expected(item) for item in upcoming[1:]]
     return _main_menu(*parts)
 
 
-# ===== 3 — הראייה האחרונה =====
+# ===== 3 — ראיות אחרונות =====
 
-def _flow_last(user):
-    veeset = Veeset.query.filter_by(user_id=user.id)\
-                         .order_by(Veeset.gregorian_date.desc()).first()
-    if not veeset:
-        return _main_menu(y.t('אין ראיות רשומות במערכת'))
+# הקשה -> כמה חודשים אחורה
+SIGHTING_RANGES = {'1': (6, 'חצי שנה'), '2': (12, 'שנה'), '3': (24, 'שנתיים')}
+# תקרת ראיות שמוקראות בטווח, כדי ששיחה לא תימשך לנצח
+RANGE_LIMIT = 12
 
-    return _main_menu(
-        y.t('הראייה האחרונה נרשמה בתאריך'),
-        y.h_date(veeset.hebrew_anchor),
-        y.t('בשעה'),
-        _say_time(veeset.time_of_sighting),
-        y.t(_onah_name(veeset.onah)),
-    )
+
+def _say_sighting(veeset, short=False):
+    """תיאור ראייה אחת. התאריך העברי הוא של היום שאליו היא שייכת."""
+    parts = [_say_when(veeset.hebrew_anchor, veeset.onah)]
+    if not short:
+        parts += [y.t('בשעה'), _say_time(veeset.time_of_sighting)]
+    parts.append(y.t(_onah_name(veeset.onah)))
+    if (veeset.duration_days or 1) > 1:
+        parts += [y.n(veeset.duration_days), y.t('ימים')]
+    return y.msgs(*parts)
+
+
+def _flow_sightings(user, values):
+    """הראיות האחרונות — אחת, שלוש, או טווח."""
+    choice = _value(values, 'sg_menu')
+    if not choice:
+        return y.read(
+            y.msgs(y.t('לראייה האחרונה הקישי 1'),
+                   y.t('לשלוש הראיות האחרונות הקישי 2'),
+                   y.t('לטווח תאריכים הקישי 3')),
+            'sg_menu', max_digits=1, min_digits=1, digits_allowed=[1, 2, 3],
+        )
+
+    query = Veeset.query.filter_by(user_id=user.id)\
+                        .order_by(Veeset.gregorian_date.desc())
+
+    if choice in ('1', '2'):
+        wanted = 1 if choice == '1' else 3
+        sightings = query.limit(wanted).all()
+        if not sightings:
+            return _main_menu(y.t('אין ראיות רשומות במערכת'))
+        if choice == '1':
+            return _main_menu(y.t('הראייה האחרונה נרשמה'),
+                              _say_sighting(sightings[0]))
+        parts = [y.msgs(y.n(len(sightings)), y.t('הראיות האחרונות'))]
+        parts += [_say_sighting(item) for item in sightings]
+        return _main_menu(*parts)
+
+    # טווח תאריכים
+    months = _value(values, 'sg_range')
+    if not months:
+        parts = [y.t('איזה טווח')]
+        parts += [y.t(f'ל{label} אחורה הקישי {key}')
+                  for key, (_, label) in SIGHTING_RANGES.items()]
+        return y.read(y.msgs(*parts), 'sg_range', max_digits=1, min_digits=1,
+                      digits_allowed=list(SIGHTING_RANGES))
+
+    back, label = SIGHTING_RANGES[months]
+    since = date.today() - timedelta(days=round(back * 30.44))
+    sightings = query.filter(Veeset.gregorian_date >= since)\
+                     .limit(RANGE_LIMIT).all()
+    if not sightings:
+        return _main_menu(y.t(f'אין ראיות רשומות ב{label} האחרונה'))
+
+    parts = [y.msgs(y.n(len(sightings)), y.t(f'ראיות ב{label} האחרונה'))]
+    if len(sightings) == RANGE_LIMIT:
+        parts.append(y.t('מוקראות האחרונות בלבד'))
+    parts += [_say_sighting(item, short=True) for item in sightings]
+    return _main_menu(*parts)
 
 
 # ===== 5 — הוספת תזכורת אישית =====
