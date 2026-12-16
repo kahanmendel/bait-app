@@ -136,7 +136,7 @@ ok('דיווח 15 דקות לפני השקיעה מפעיל את האזהרה ו
 far = yemot(menu='1', rp_menu='1', rep_when='2', rep_time='1200',
             rep_confirm='1')
 assert 'rep_city_fix' not in far, far
-assert 'go_to_folder=hangup' in far
+assert 'menu,no' in far
 ok('דיווח רחוק מהגבול אינו מפעיל אותה')
 
 with app.app_context():
@@ -148,7 +148,7 @@ ok('הראייה נשמרה פעם אחת, ונקבעה עונת יום לפי �
 
 answer = yemot(menu='1', rp_menu='1', rep_when='2', rep_time='1845',
                rep_confirm='1', rep_city_fix='2')
-assert 'go_to_folder=hangup' in answer
+assert 'menu,no' in answer
 with app.app_context():
     user = db.session.get(User, user_id)
     assert len([v for v in user.vesetot if v.time_of_sighting == '18:45']) == 1
@@ -202,7 +202,7 @@ ok('הפסק מוקדם מדי נדחה ואינו נשמר')
 
 answer = yemot(menu='1', rp_menu='3', rp_hef_when='2')
 assert 'ההפסק נרשם' in answer and 'הטבילה' in answer, answer
-assert 'go_to_folder=hangup' in answer
+assert 'menu,no' in answer
 with app.app_context():
     veeset = db.session.get(User, user_id).vesetot[-1]
     assert veeset.hefsek_date == date.today()
@@ -231,7 +231,7 @@ print('\n=== 1 → 2 — הריון ===')
 answer = yemot(menu='1', rp_menu='2')
 assert 'rp_preg_start' in answer, answer
 answer = yemot(menu='1', rp_menu='2', rp_preg_start='1')
-assert 'ההריון נרשם' in answer and 'go_to_folder=hangup' in answer, answer
+assert 'ההריון נרשם' in answer and 'menu,no' in answer, answer
 with app.app_context():
     user = db.session.get(User, user_id)
     assert user.pregnancy_active is True
@@ -248,7 +248,7 @@ with app.app_context():
 ok('אפשר להשאיר את ההריון כמו שהוא')
 
 answer = yemot(menu='1', rp_menu='2', rp_preg_end='1')
-assert 'ההריון הוסר' in answer and 'go_to_folder=hangup' in answer
+assert 'ההריון הוסר' in answer and 'menu,no' in answer
 with app.app_context():
     user = db.session.get(User, user_id)
     assert user.pregnancy_active is False

@@ -695,3 +695,7 @@ python test_menus.py
 ```bash
 python test_messages.py
 ```
+
+```bash
+python test_navigation.py
+```

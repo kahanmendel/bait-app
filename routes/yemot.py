@@ -57,9 +57,10 @@ UPCOMING_LIMIT = 3
 REMINDERS_LIMIT = 3
 # ניסיונות PIN לפני ניתוק
 PIN_ATTEMPTS = 3
-# תקרת חזרות לתפריט באותה שיחה. מתקשר אמיתי לא מתקרב אליה, אבל אם ימות
-# תחזיר בחירה ישנה במקום לשאול מחדש היא עוצרת לולאה תוך סיבוב אחד
-MAX_MENU_ROUNDS = 12
+# תקרת חזרות לתפריט באותה שיחה. מאז שכל פעולה חוזרת לתפריט, סיבובים רבים
+# הם לגיטימיים, ולכן התקרה גבוהה — אבל היא עדיין עוצרת לולאה אם ימות תחזיר
+# בחירה ישנה במקום לשאול מחדש
+MAX_MENU_ROUNDS = 40
 
 VESET_TYPE_NAMES = {
     'onah_beinonit': 'עונה בינונית',
@@ -445,9 +446,13 @@ def _flow_reports(user, values):
         return y.read(
             y.msgs(y.t('לדיווח ראייה חדשה הקישי 1'),
                    y.t('לדיווח על הריון או סיומו הקישי 2'),
-                   y.t('לדיווח על הפסק טהרה הקישי 3')),
-            'rp_menu', max_digits=1, min_digits=1, digits_allowed=[1, 2, 3],
+                   y.t('לדיווח על הפסק טהרה הקישי 3'),
+                   y.t('לחזרה לתפריט הקישי 0')),
+            'rp_menu', max_digits=1, min_digits=1,
+            digits_allowed=[1, 2, 3, 0],
         )
+    if choice == '0':
+        return _main_menu()
     if choice == '1':
         return _flow_report(user, values)
     if choice == '2':
@@ -466,11 +471,14 @@ def _flow_pregnancy(user, values):
                 parts.append(y.t('והווסתות מבוטלות'))
             else:
                 parts.append(y.t('הווסתות יתבטלו לאחר תשעים יום'))
-            parts += [y.t('לסיום ההריון הקישי 1'), y.t('להשארה כמו שהוא הקישי 2')]
+            parts += [y.t('לסיום ההריון הקישי 1'),
+                      y.t('להשארה כמו שהוא הקישי 2'), y.t('לחזרה לתפריט הקישי 0')]
             return y.read(y.msgs(*parts), 'rp_preg_end', max_digits=1,
-                          min_digits=1, digits_allowed=[1, 2])
+                          min_digits=1, digits_allowed=[1, 2, 0])
+        if answer == '0':
+            return _main_menu()
         if answer != '1':
-            return _end(y.t('ההריון נשאר רשום'))
+            return _main_menu(y.t('ההריון נשאר רשום'))
 
         user.pregnancy_active = False
         user.pregnancy_start_date = None
@@ -481,20 +489,24 @@ def _flow_pregnancy(user, values):
             recalculate_all(user.id)
         except Exception:
             current_app.logger.exception('yemot: recalculate after pregnancy end')
-        return _end(y.t('ההריון הוסר'), y.t('ימי הפרישה חוזרים לחישוב הרגיל'))
+        return _main_menu(y.t('ההריון הוסר'),
+                          y.t('ימי הפרישה חוזרים לחישוב הרגיל'))
 
     when = _value(values, 'rp_preg_start')
     if not when:
         return y.read(
             y.msgs(y.t('לדיווח על תחילת הריון מהראייה האחרונה הקישי 1'),
-                   y.t('לתאריך אחר הקישי 2')),
-            'rp_preg_start', max_digits=1, min_digits=1, digits_allowed=[1, 2])
+                   y.t('לתאריך אחר הקישי 2'), y.t('לחזרה לתפריט הקישי 0')),
+            'rp_preg_start', max_digits=1, min_digits=1,
+            digits_allowed=[1, 2, 0])
 
+    if when == '0':
+        return _main_menu()
     if when == '1':
         last = Veeset.query.filter_by(user_id=user.id)\
                            .order_by(Veeset.gregorian_date.desc()).first()
         if last is None:
-            return _end(y.t('אין ראיות רשומות'), y.t('נא לבחור תאריך'))
+            return _main_menu(y.t('אין ראיות רשומות'), y.t('נא לבחור תאריך'))
         start = last.gregorian_date
     else:
         raw = _value(values, 'rp_preg_date')
@@ -505,17 +517,17 @@ def _flow_pregnancy(user, values):
                 typing_playback='Date')
         start = _parse_date(raw)
         if not start:
-            return _end(y.t('התאריך שהוקש אינו תקין'))
+            return _main_menu(y.t('התאריך שהוקש אינו תקין'))
         if start > date.today():
-            return _end(y.t('לא ניתן לדווח על תאריך עתידי'))
+            return _main_menu(y.t('לא ניתן לדווח על תאריך עתידי'))
 
     user.pregnancy_start_date = start
     user.pregnancy_due_date = start + timedelta(weeks=40)
     user.pregnancy_active = True
     user.pregnancy_vesetot_cancelled_at = None
     db.session.commit()
-    return _end(y.t('ההריון נרשם מתאריך'), y.h_date(start),
-                y.t('הווסתות יתבטלו לאחר תשעים יום'))
+    return _main_menu(y.t('ההריון נרשם מתאריך'), y.h_date(start),
+                      y.t('הווסתות יתבטלו לאחר תשעים יום'))
 
 
 def _flow_hefsek(user, values):
@@ -533,7 +545,7 @@ def _flow_hefsek(user, values):
     last = Veeset.query.filter_by(user_id=user.id)\
                        .order_by(Veeset.gregorian_date.desc()).first()
     if last is None:
-        return _end(y.t('אין ראיות רשומות'), y.t('יש לדווח קודם על ראייה'))
+        return _main_menu(y.t('אין ראיות רשומות'), y.t('יש לדווח קודם על ראייה'))
 
     info = calc_earliest_hefsek(last, user)
     when = _value(values, 'rp_hef_when')
@@ -546,9 +558,13 @@ def _flow_hefsek(user, values):
                   y.t('להפסק שנעשה עכשיו הקישי 1'),
                   y.t('להיום הקישי 2'),
                   y.t('לאתמול הקישי 3'),
-                  y.t('לתאריך אחר הקישי 4')]
+                  y.t('לתאריך אחר הקישי 4'),
+                  y.t('לחזרה לתפריט הקישי 0')]
         return y.read(y.msgs(*parts), 'rp_hef_when', max_digits=1,
-                      min_digits=1, digits_allowed=[1, 2, 3, 4])
+                      min_digits=1, digits_allowed=[1, 2, 3, 4, 0])
+
+    if when == '0':
+        return _main_menu()
 
     hefsek_time = None
     if when == '1':
@@ -567,14 +583,14 @@ def _flow_hefsek(user, values):
                 typing_playback='Date')
         hefsek_date = _parse_date(raw)
         if not hefsek_date:
-            return _end(y.t('התאריך שהוקש אינו תקין'))
+            return _main_menu(y.t('התאריך שהוקש אינו תקין'))
 
     if hefsek_date > today:
-        return _end(y.t('לא ניתן לדווח על תאריך עתידי'))
+        return _main_menu(y.t('לא ניתן לדווח על תאריך עתידי'))
     if hefsek_date < info['hefsek_date']:
-        return _end(y.t('מוקדם מדי להפסק טהרה'),
-                    y.msgs(y.t('אפשר להפסיק החל מ'),
-                           _say_when(info['hefsek_date'])))
+        return _main_menu(y.t('מוקדם מדי להפסק טהרה'),
+                          y.msgs(y.t('אפשר להפסיק החל מ'),
+                                 _say_when(info['hefsek_date'])))
 
     # נשמר יום ההפסק בלבד. שבעה נקיים והטבילה נגזרים ממנו
     last.hefsek_date = hefsek_date
@@ -599,7 +615,7 @@ def _flow_hefsek(user, values):
 
     parts.append(y.msgs(y.t('הטבילה'),
                         _say_when(last.tvila_date + timedelta(days=1), 'layla')))
-    return _end(*parts)
+    return _main_menu(*parts)
 
 
 # ===== דיווח ראייה חדשה =====
@@ -680,10 +696,14 @@ def _flow_report(user, values):
             y.msgs(y.t('לדיווח על ראייה עכשיו הקישי 1'),
                    y.t('לראייה שהיתה היום הקישי 2'),
                    y.t('לראייה שהיתה אתמול הקישי 3'),
-                   y.t('לתאריך אחר הקישי 4')),
+                   y.t('לתאריך אחר הקישי 4'),
+                   y.t('לחזרה לתפריט הקישי 0')),
             'rep_when', max_digits=1, min_digits=1,
-            digits_allowed=[1, 2, 3, 4],
+            digits_allowed=[1, 2, 3, 4, 0],
         )
+
+    if when == '0':
+        return _main_menu()
 
     time_str = None
     if when == '1':
@@ -702,9 +722,9 @@ def _flow_report(user, values):
             )
         g_date = _parse_date(raw_date)
         if not g_date:
-            return _end(y.t('התאריך שהוקש אינו תקין'))
+            return _main_menu(y.t('התאריך שהוקש אינו תקין'))
         if g_date > today:
-            return _end(y.t('לא ניתן לדווח על תאריך עתידי'))
+            return _main_menu(y.t('לא ניתן לדווח על תאריך עתידי'))
 
     if time_str is None:
         raw_time = _value(values, 'rep_time')
@@ -715,7 +735,7 @@ def _flow_report(user, values):
             )
         time_str = _parse_time(raw_time)
         if not time_str:
-            return _end(y.t('השעה שהוקשה אינה תקינה'))
+            return _main_menu(y.t('השעה שהוקשה אינה תקינה'))
 
     onah, onah_times = determine_onah_checked(time_str, g_date, user)
     anchor = hebrew_anchor_date(time_str, g_date, user)
@@ -726,7 +746,7 @@ def _flow_report(user, values):
         veeset, _created = _save_sighting(user, g_date, time_str, onah,
                                           onah_times.reliable)
         if city_fix != '1':
-            return _end(y.t('הדיווח נשמר'), y.t(_onah_name(veeset.onah)))
+            return _main_menu(y.t('הדיווח נשמר'), y.t(_onah_name(veeset.onah)))
 
         chosen = _value(values, 'rep_city_new')
         if not chosen:
@@ -735,7 +755,7 @@ def _flow_report(user, values):
                 y.msgs(y.t('העיר הרשומה כעת'), y.t(user.location_name or 'ירושלים')),
                 other_label='להשארת העיר הקישי 9')
         if chosen == '9':
-            return _end(y.t('העיר לא שונתה'), y.t(_onah_name(veeset.onah)))
+            return _main_menu(y.t('העיר לא שונתה'), y.t(_onah_name(veeset.onah)))
 
         locations.apply_to(user, PHONE_CHOICES[chosen][0])
         new_onah, new_times = determine_onah_checked(time_str, g_date, user)
@@ -753,7 +773,7 @@ def _flow_report(user, values):
             parts += [y.t('והעונה השתנתה ל'), y.t(_onah_name(new_onah))]
         else:
             parts.append(y.msgs(y.t('העונה נשארה'), y.t(_onah_name(new_onah))))
-        return _end(*parts)
+        return _main_menu(*parts)
 
     # ===== אישור לפני הרישום =====
     confirm = _value(values, 'rep_confirm')
@@ -767,12 +787,14 @@ def _flow_report(user, values):
                 y.t(_onah_name(onah)),
                 y.t('לאישור הקישי 1'),
                 y.t('לביטול הקישי 2'),
+                y.t('לחזרה לתפריט הקישי 0'),
             ),
-            'rep_confirm', max_digits=1, min_digits=1, digits_allowed=[1, 2],
+            'rep_confirm', max_digits=1, min_digits=1,
+            digits_allowed=[1, 2, 0],
         )
 
     if confirm != '1':
-        return _end(y.t('הדיווח בוטל'))
+        return _main_menu(y.t('הדיווח בוטל'))
 
     veeset, _created = _save_sighting(user, g_date, time_str, onah,
                                       onah_times.reliable)
@@ -786,7 +808,7 @@ def _flow_report(user, values):
              y.t(_onah_name(onah))]
     if not onah_times.reliable:
         parts.append(y.t('העונה נקבעה בלי זמן מדויק ויש לאמת אותה באתר'))
-    return _end(*parts)
+    return _main_menu(*parts)
 
 
 # ===== 2 — ימי פרישה וטבילה =====
@@ -896,9 +918,13 @@ def _flow_sightings(user, values):
         return y.read(
             y.msgs(y.t('לראייה האחרונה הקישי 1'),
                    y.t('לשלוש הראיות האחרונות הקישי 2'),
-                   y.t('לטווח תאריכים הקישי 3')),
-            'sg_menu', max_digits=1, min_digits=1, digits_allowed=[1, 2, 3],
+                   y.t('לטווח תאריכים הקישי 3'),
+                   y.t('לחזרה לתפריט הקישי 0')),
+            'sg_menu', max_digits=1, min_digits=1,
+            digits_allowed=[1, 2, 3, 0],
         )
+    if choice == '0':
+        return _main_menu()
 
     query = Veeset.query.filter_by(user_id=user.id)\
                         .order_by(Veeset.gregorian_date.desc())
@@ -921,8 +947,12 @@ def _flow_sightings(user, values):
         parts = [y.t('איזה טווח')]
         parts += [y.t(f'ל{label} אחורה הקישי {key}')
                   for key, (_, label) in SIGHTING_RANGES.items()]
+        parts.append(y.t('לחזרה לתפריט הקישי 0'))
         return y.read(y.msgs(*parts), 'sg_range', max_digits=1, min_digits=1,
-                      digits_allowed=list(SIGHTING_RANGES))
+                      digits_allowed=list(SIGHTING_RANGES) + ['0'])
+
+    if months == '0':
+        return _main_menu()
 
     back, label = SIGHTING_RANGES[months]
     since = date.today() - timedelta(days=round(back * 30.44))
@@ -950,21 +980,28 @@ def _flow_add_reminder(user, values):
         parts = [y.t('נא לבחור את סוג התזכורת')]
         parts += [y.t(f'ל{name} הקישי {key}')
                   for key, name in REMINDER_TITLES.items()]
+        parts.append(y.t('לחזרה לתפריט הקישי 0'))
         return y.read(y.msgs(*parts), 'rem_title', max_digits=1, min_digits=1,
-                      digits_allowed=list(REMINDER_TITLES))
+                      digits_allowed=list(REMINDER_TITLES) + ['0'])
+    if title_key == '0':
+        return _main_menu()
     title = REMINDER_TITLES.get(title_key)
     if not title:
-        return _end(y.t('בחירה לא מוכרת'))
+        return _main_menu(y.t('בחירה לא מוכרת'))
 
     when = _value(values, 'rem_when')
     if not when:
         return y.read(
             y.msgs(y.t('לתזכורת להיום הקישי 1'),
                    y.t('למחר הקישי 2'),
-                   y.t('לתאריך אחר הקישי 3')),
-            'rem_when', max_digits=1, min_digits=1, digits_allowed=[1, 2, 3],
+                   y.t('לתאריך אחר הקישי 3'),
+                   y.t('לחזרה לתפריט הקישי 0')),
+            'rem_when', max_digits=1, min_digits=1,
+            digits_allowed=[1, 2, 3, 0],
         )
 
+    if when == '0':
+        return _main_menu()
     if when == '1':
         g_date = date.today()
     elif when == '2':
@@ -978,9 +1015,9 @@ def _flow_add_reminder(user, values):
             )
         g_date = _parse_date(raw_date)
         if not g_date:
-            return _end(y.t('התאריך שהוקש אינו תקין'))
+            return _main_menu(y.t('התאריך שהוקש אינו תקין'))
         if g_date < date.today():
-            return _end(y.t('לא ניתן לקבוע תזכורת לתאריך שעבר'))
+            return _main_menu(y.t('לא ניתן לקבוע תזכורת לתאריך שעבר'))
 
     raw_time = _value(values, 'rem_time')
     if not raw_time:
@@ -990,22 +1027,27 @@ def _flow_add_reminder(user, values):
         )
     time_str = _parse_time(raw_time)
     if not time_str:
-        return _end(y.t('השעה שהוקשה אינה תקינה'))
+        return _main_menu(y.t('השעה שהוקשה אינה תקינה'))
 
-    reminder = Reminder(
-        user_id=user.id,
-        type='personal',
-        title=title,
-        message='נוצר בשיחה טלפונית',
-        gregorian_date=g_date,
-        time_of_day=time_str,
-        recurrence='once',
-        active=True,
-    )
-    db.session.add(reminder)
-    db.session.commit()
+    # אותה שיחה יכולה לחזור לענף הזה עם אותם ערכים, ולכן תזכורת זהה אינה
+    # נוצרת פעמיים
+    existing = Reminder.query.filter_by(
+        user_id=user.id, type='personal', title=title,
+        gregorian_date=g_date, time_of_day=time_str).first()
+    if existing is None:
+        db.session.add(Reminder(
+            user_id=user.id,
+            type='personal',
+            title=title,
+            message='נוצר בשיחה טלפונית',
+            gregorian_date=g_date,
+            time_of_day=time_str,
+            recurrence='once',
+            active=True,
+        ))
+        db.session.commit()
 
-    return _end(
+    return _main_menu(
         y.t('התזכורת נקבעה'),
         y.t(title),
         y.g_date(g_date),
@@ -1024,10 +1066,13 @@ def _flow_settings(user, phone, values):
         parts += [y.t(f'למנהג {name} הקישי {key}')
                   for key, (_, name) in MINHAG_KEYS.items()]
         parts += [y.t('לימי הספירה הקישי 7'),
-                  y.t('לשעות לפני תזכורת הקישי 8')]
+                  y.t('לשעות לפני תזכורת הקישי 8'),
+                  y.t('לחזרה לתפריט הקישי 0')]
         return y.read(y.msgs(*parts), 'set_menu', max_digits=1, min_digits=1,
-                      digits_allowed=[1, 2, 3, 4, 5, 6, 7, 8])
+                      digits_allowed=[1, 2, 3, 4, 5, 6, 7, 8, 0])
 
+    if choice == '0':
+        return _main_menu()
     if choice == '1':
         return _say_settings(user)
     if choice == '2':
@@ -1038,7 +1083,7 @@ def _flow_settings(user, phone, values):
         return _flow_sfira(user, values)
     if choice == '8':
         return _flow_reminder_hours(user, values)
-    return _end(y.t('בחירה לא מוכרת'))
+    return _main_menu(y.t('בחירה לא מוכרת'))
 
 
 def _say_settings(user):
@@ -1055,7 +1100,7 @@ def _say_settings(user):
         y.n(user.reminder_hours_before or 12),
         y.t('שעות מראש'),
     ]
-    return _end(*parts)
+    return _main_menu(*parts)
 
 
 def _flow_change_pin(user, phone, values):
@@ -1072,8 +1117,8 @@ def _flow_change_pin(user, phone, values):
 
     valid, reason = validate_pin(new_pin, phone)
     if not valid:
-        return _end(y.t(reason), y.t('הקוד לא שונה'),
-                    y.t('נא להתקשר שוב ולבחור קוד אחר'))
+        return _main_menu(y.t(reason), y.t('הקוד לא שונה'),
+                          y.t('נא לבחור קוד אחר'))
 
     confirm = _value(values, 'set_pin2')
     if not confirm:
@@ -1083,7 +1128,7 @@ def _flow_change_pin(user, phone, values):
         )
 
     if confirm != new_pin:
-        return _end(y.t('הקודים שהוקשו אינם זהים'), y.t('הקוד לא שונה'))
+        return _main_menu(y.t('הקודים שהוקשו אינם זהים'), y.t('הקוד לא שונה'))
 
     if user.is_husband_phone(phone):
         user.set_pin_husband(new_pin)
@@ -1093,7 +1138,7 @@ def _flow_change_pin(user, phone, values):
         message = y.t('הקוד עודכן')
     db.session.commit()
 
-    return _end(message)
+    return _main_menu(message)
 
 
 def _flow_toggle_minhag(user, choice, values):
@@ -1102,9 +1147,10 @@ def _flow_toggle_minhag(user, choice, values):
     # בקהילה סגורה רק המדריך קובע מנהגים
     if not user.can_edit_minhagim:
         value, source = user.minhag_with_source(field)
-        return _end(y.t(f'מנהג {name} {_on_off(value)} לפי {SOURCE_NAMES[source]}'),
-                    y.t('בקבוצה סגורה המנהגים נקבעים על ידי המדריך'),
-                    y.t('לשינוי יש לפנות אליו'))
+        return _main_menu(
+            y.t(f'מנהג {name} {_on_off(value)} לפי {SOURCE_NAMES[source]}'),
+            y.t('בקבוצה סגורה המנהגים נקבעים על ידי המדריך'),
+            y.t('לשינוי יש לפנות אליו'))
 
     answer = _value(values, 'set_value')
     if not answer:
@@ -1112,27 +1158,31 @@ def _flow_toggle_minhag(user, choice, values):
             y.msgs(y.t(f'מנהג {name} כעת {_on_off(user.minhag(field))}'),
                    y.t('להפעלה הקישי 1'),
                    y.t('לביטול הקישי 2'),
-                   y.t('לחזרה להגדרת הקבוצה הקישי 3')),
-            'set_value', max_digits=1, min_digits=1, digits_allowed=[1, 2, 3],
+                   y.t('לחזרה להגדרת הקבוצה הקישי 3'),
+                   y.t('לחזרה לתפריט הקישי 0')),
+            'set_value', max_digits=1, min_digits=1,
+            digits_allowed=[1, 2, 3, 0],
         )
 
+    if answer == '0':
+        return _main_menu()
     if answer == '3':
         setattr(user, field + '_override', None)
         db.session.commit()
         value, source = user.minhag_with_source(field)
-        return _end(y.t(f'מנהג {name} חזר להגדרת הקבוצה'),
-                    y.t(f'וכעת הוא {_on_off(value)}'))
+        return _main_menu(y.t(f'מנהג {name} חזר להגדרת הקבוצה'),
+                          y.t(f'וכעת הוא {_on_off(value)}'))
 
     setattr(user, field + '_override', answer == '1')
     db.session.commit()
-    return _end(y.t(f'מנהג {name} {_on_off(answer == "1")}'))
+    return _main_menu(y.t(f'מנהג {name} {_on_off(answer == "1")}'))
 
 
 def _flow_sfira(user, values):
     if not user.can_edit_minhagim:
-        return _end(y.t('ימי הספירה'), y.n(user.yemei_sfira_days),
-                    y.t('ימים, לפי הגדרת הקבוצה'),
-                    y.t('לשינוי יש לפנות למדריך'))
+        return _main_menu(y.t('ימי הספירה'), y.n(user.yemei_sfira_days),
+                          y.t('ימים, לפי הגדרת הקבוצה'),
+                          y.t('לשינוי יש לפנות למדריך'))
 
     answer = _value(values, 'set_sfira')
     if not answer:
@@ -1140,15 +1190,20 @@ def _flow_sfira(user, values):
             y.msgs(y.t('ימי הספירה כעת'),
                    y.n(user.yemei_sfira_days),
                    y.t('לחמישה ימים הקישי 1'),
-                   y.t('לארבעה ימים הקישי 2')),
-            'set_sfira', max_digits=1, min_digits=1, digits_allowed=[1, 2],
+                   y.t('לארבעה ימים הקישי 2'),
+                   y.t('לחזרה לתפריט הקישי 0')),
+            'set_sfira', max_digits=1, min_digits=1,
+            digits_allowed=[1, 2, 0],
         )
+
+    if answer == '0':
+        return _main_menu()
 
     user.minhag_yemei_sfira_override = ('ashkenaz' if answer == '1'
                                        else 'beit_yosef')
     db.session.commit()
-    return _end(y.t('ימי הספירה עודכנו ל'), y.n(user.yemei_sfira_days),
-                y.t('ימים'))
+    return _main_menu(y.t('ימי הספירה עודכנו ל'), y.n(user.yemei_sfira_days),
+                      y.t('ימים'))
 
 
 def _flow_reminder_hours(user, values):
@@ -1159,16 +1214,20 @@ def _flow_reminder_hours(user, values):
                  y.t('שעות מראש')]
         parts += [y.msgs(y.t('ל'), y.n(hours), y.t(f'שעות הקישי {key}'))
                   for key, hours in REMINDER_HOURS.items()]
+        parts.append(y.t('לחזרה לתפריט הקישי 0'))
         return y.read(y.msgs(*parts), 'set_hours', max_digits=1, min_digits=1,
-                      digits_allowed=list(REMINDER_HOURS))
+                      digits_allowed=list(REMINDER_HOURS) + ['0'])
+
+    if answer == '0':
+        return _main_menu()
 
     hours = REMINDER_HOURS.get(answer)
     if not hours:
-        return _end(y.t('בחירה לא מוכרת'))
+        return _main_menu(y.t('בחירה לא מוכרת'))
 
     user.reminder_hours_before = hours
     db.session.commit()
-    return _end(y.t('התזכורת תישלח'), y.n(hours), y.t('שעות מראש'))
+    return _main_menu(y.t('התזכורת תישלח'), y.n(hours), y.t('שעות מראש'))
 
 
 # ===== 4 — תזכורות קרובות =====
@@ -1276,8 +1335,9 @@ def _leader_pick_minhag(val_name, prompt):
     parts = [y.t(prompt)]
     parts += [y.t(f'ל{name} הקישי {key}')
               for key, (_, name) in LEADER_MINHAG_KEYS.items()]
+    parts.append(y.t('לחזרה לתפריט הניהול הקישי 0'))
     return y.read(y.msgs(*parts), val_name, max_digits=1, min_digits=1,
-                  digits_allowed=list(LEADER_MINHAG_KEYS))
+                  digits_allowed=list(LEADER_MINHAG_KEYS) + ['0'])
 
 
 def _leader_pick_value(val_name, field, name, current, inherit_label):
@@ -1288,8 +1348,9 @@ def _leader_pick_value(val_name, field, name, current, inherit_label):
     parts = [y.msgs(y.t(f'{name} כעת'), _say_minhag_value(field, current))]
     parts += options
     parts.append(y.t(f'{inherit_label} הקישי 3'))
+    parts.append(y.t('לחזרה לתפריט הניהול הקישי 0'))
     return y.read(y.msgs(*parts), val_name, max_digits=1, min_digits=1,
-                  digits_allowed=[1, 2, 3])
+                  digits_allowed=[1, 2, 3, 0])
 
 
 def _leader_value_from_key(field, key):
@@ -1306,9 +1367,13 @@ def _leader_set_group(user, group, values):
     key = _value(values, 'ld_minhag')
     if not key:
         return _leader_pick_minhag('ld_minhag', 'איזה מנהג לשנות לכל הקבוצה')
+    if key == '0':
+        return _leader_menu(user)
     field, name = LEADER_MINHAG_KEYS[key]
 
     answer = _value(values, 'ld_value')
+    if answer == '0':
+        return _leader_menu(user)
     if not answer:
         current = getattr(group, field)
         if current is None:
@@ -1322,10 +1387,12 @@ def _leader_set_group(user, group, values):
     db.session.commit()
 
     if answer == '3':
-        return _end(y.t(f'{name} בקבוצה חזר להגדרת הקהילה'))
-    return _end(y.msgs(y.t(f'{name} בקבוצה'),
-                       _say_minhag_value(field, getattr(group, field))),
-                y.t('השינוי חל על כל מי שאין לה החרגה אישית'))
+        return _leader_menu(user, y.t(f'{name} בקבוצה חזר להגדרת הקהילה'))
+    return _leader_menu(
+        user,
+        y.msgs(y.t(f'{name} בקבוצה'),
+               _say_minhag_value(field, getattr(group, field))),
+        y.t('השינוי חל על כל מי שאין לה החרגה אישית'))
 
 
 def _find_member(group, raw_phone):
@@ -1347,17 +1414,21 @@ def _leader_member(user, group, values):
 
     target = _find_member(group, raw_phone)
     if target is None:
-        return _end(y.t('המספר שהוקש אינו שייך לאף משתמשת בקבוצה שלך'))
+        return _leader_menu(
+            user, y.t('המספר שהוקש אינו שייך לאף משתמשת בקבוצה שלך'))
 
     choice = _value(values, 'ld_member_menu')
     if not choice:
         return y.read(
             y.msgs(y.t(f'נבחרה {target.name or "המשתמשת"}'),
                    y.t('להגדרות ולהחרגות הקישי 1'),
-                   y.t('לסטטיסטיקת השימוש הקישי 2')),
+                   y.t('לסטטיסטיקת השימוש הקישי 2'),
+                   y.t('לחזרה לתפריט הניהול הקישי 0')),
             'ld_member_menu', max_digits=1, min_digits=1,
-            digits_allowed=[1, 2],
+            digits_allowed=[1, 2, 0],
         )
+    if choice == '0':
+        return _leader_menu(user)
     if choice == '2':
         return _leader_member_stats(user, target)
     return _leader_member_settings(user, target, values)
@@ -1397,11 +1468,17 @@ def _leader_member_settings(user, target, values):
         parts.append(y.t('לשינוי, איזה מנהג להחריג לה'))
         parts += [y.t(f'ל{name} הקישי {k}')
                   for k, (_, name) in LEADER_MINHAG_KEYS.items()]
+        parts.append(y.t('לחזרה לתפריט הניהול הקישי 0'))
         return y.read(y.msgs(*parts), 'ld_member_minhag', max_digits=1,
-                      min_digits=1, digits_allowed=list(LEADER_MINHAG_KEYS))
+                      min_digits=1,
+                      digits_allowed=list(LEADER_MINHAG_KEYS) + ['0'])
 
+    if key == '0':
+        return _leader_menu(user)
     field, name = LEADER_MINHAG_KEYS[key]
     answer = _value(values, 'ld_member_value')
+    if answer == '0':
+        return _leader_menu(user)
     if not answer:
         return _leader_pick_value('ld_member_value', field, name,
                                   target.minhag(field),
@@ -1412,11 +1489,12 @@ def _leader_member_settings(user, target, values):
 
     if answer == '3':
         value, source = target.minhag_with_source(field)
-        return _end(y.t(f'ההחרגה של {name} בוטלה'),
-                    y.msgs(y.t('וכעת'), _say_minhag_value(field, value),
-                           y.t(f'לפי {SOURCE_NAMES[source]}')))
-    return _end(y.t(f'{name} הוחרג עבור המשתמשת'),
-                _say_minhag_value(field, target.minhag(field)))
+        return _leader_menu(
+            user, y.t(f'ההחרגה של {name} בוטלה'),
+            y.msgs(y.t('וכעת'), _say_minhag_value(field, value),
+                   y.t(f'לפי {SOURCE_NAMES[source]}')))
+    return _leader_menu(user, y.t(f'{name} הוחרג עבור המשתמשת'),
+                        _say_minhag_value(field, target.minhag(field)))
 
 
 # ===== 4 — השארת הודעה =====
@@ -1433,9 +1511,14 @@ def _leader_message(user, group, values):
     if not target_choice:
         return y.read(
             y.msgs(y.t('להודעה לכל הקבוצה הקישי 1'),
-                   y.t('להודעה למשתמשת אחת הקישי 2')),
-            'ld_msg_target', max_digits=1, min_digits=1, digits_allowed=[1, 2],
+                   y.t('להודעה למשתמשת אחת הקישי 2'),
+                   y.t('לחזרה לתפריט הניהול הקישי 0')),
+            'ld_msg_target', max_digits=1, min_digits=1,
+            digits_allowed=[1, 2, 0],
         )
+
+    if target_choice == '0':
+        return _leader_menu(user)
 
     target_user = None
     if target_choice == '2':
@@ -1448,7 +1531,8 @@ def _leader_message(user, group, values):
             )
         target_user = _find_member(group, raw_phone)
         if target_user is None:
-            return _end(y.t('המספר שהוקש אינו שייך לאף משתמשת בקבוצה שלך'))
+            return _leader_menu(
+            user, y.t('המספר שהוקש אינו שייך לאף משתמשת בקבוצה שלך'))
 
     who = (target_user.name or 'המשתמשת') if target_user else 'כל הקבוצה'
     file_name = message_file_name(group.id, values.get('ApiCallId'))
@@ -1468,5 +1552,5 @@ def _leader_message(user, group, values):
         create_message(group, user, kind='recording', target_user=target_user,
                        recording_path=path)
 
-    return _end(y.t('ההודעה נשמרה'),
-                y.t(f'היא תישמע ל{who} בשיחה הבאה'))
+    return _leader_menu(user, y.t('ההודעה נשמרה'),
+                        y.t(f'היא תישמע ל{who} בשיחה הבאה'))

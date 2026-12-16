@@ -83,14 +83,14 @@ check('last, empty', call(client, pin='1234', menu='3', sg_menu='1'),
       ['אין ראיות רשומות', 'menu,no'])
 
 check('report step when', call(client, pin='1234', menu='1', rp_menu='1'),
-      ['rep_when,no,1,1,7,No,no,no,,1.2.3.4,,,,'])
+      ['rep_when,no,1,1,7,No,no,no,,1.2.3.4.0,,,,'])
 check('report step time', call(client, pin='1234', menu='1', rp_menu='1', rep_when='2'),
       ['rep_time,no,4,4,7,Time,'])
 check('report confirm', call(client, pin='1234', menu='1', rp_menu='1', rep_when='2', rep_time='1430'),
       ['rep_confirm', 'dateH-', 'n-14', 'n-30'])
 check('report cancel', call(client, pin='1234', menu='1', rp_menu='1', rep_when='2',
                             rep_time='1430', rep_confirm='2'),
-      ['בוטל', 'go_to_folder=hangup'])
+      ['בוטל', 'menu,no'])
 check('report bad time', call(client, pin='1234', menu='1', rp_menu='1', rep_when='2', rep_time='9999'),
       ['אינה תקינה'])
 check('report future date', call(client, pin='1234', menu='1', rp_menu='1', rep_when='4',
@@ -110,7 +110,7 @@ print('  ok  formatted Date and Time values are accepted')
 
 check('report save', call(client, pin='1234', menu='1', rp_menu='1', rep_when='2',
                           rep_time='1430', rep_confirm='1'),
-      ['נרשמה בהצלחה', 'עונת יום', 'go_to_folder=hangup'])
+      ['נרשמה בהצלחה', 'עונת יום', 'menu,no'])
 
 with app.app_context():
     saved = Veeset.query.all()
@@ -143,7 +143,7 @@ check('reminder past date', call(client, pin='1234', menu='5', rem_title='2',
       ['תאריך שעבר'])
 check('reminder saved', call(client, pin='1234', menu='5', rem_title='2',
                              rem_when='2', rem_time='20-15'),
-      ['התזכורת נקבעה', 'טבילה', 'go_to_folder=hangup'])
+      ['התזכורת נקבעה', 'טבילה', 'menu,no'])
 with app.app_context():
     from models import Reminder
     saved_reminder = Reminder.query.filter_by(type='personal').one()
@@ -159,7 +159,7 @@ print('\n=== 6 — הגדרות ===')
 check('settings menu', call(client, pin='1234', menu='6'),
       ['set_menu,', 'אור זרוע'])
 check('settings readout', call(client, pin='1234', menu='6', set_menu='1'),
-      ['ההגדרות הנוכחיות', 'go_to_folder=hangup'])
+      ['ההגדרות הנוכחיות', 'menu,no'])
 check('minhag prompt', call(client, pin='1234', menu='6', set_menu='3'),
       ['אור זרוע', 'מבוטל', 'set_value,'])
 check('minhag enabled', call(client, pin='1234', menu='6', set_menu='3',
@@ -194,19 +194,37 @@ for params in ({'menu': '3', 'sg_menu': '1'}, {'menu': '3', 'sg_menu': '2'}):
     assert 'menu,yes' not in answer
 print('  ok  ענפי קריאה חוזרים לתפריט ושואלים מחדש')
 
-# ענף שכותב נתונים חייב לנתק, אחרת ערכי הביניים שלו יגרמו לכתיבה נוספת
-for params in ({'menu': '1', 'rp_menu': '1', 'rep_when': '2',
-                'rep_time': '1430', 'rep_confirm': '1'},
-               {'menu': '5', 'rem_title': '3', 'rem_when': '1', 'rem_time': '0900'},
-               {'menu': '6', 'set_menu': '4', 'set_value': '1'}):
+# ענף שכותב נתונים חוזר לתפריט ואינו מנתק. ערכי הביניים נשארים בשיחה,
+# ולכן חזרה לאותו ענף חייבת לא לכתוב פעם שנייה
+WRITES = ({'menu': '1', 'rp_menu': '1', 'rep_when': '2',
+           'rep_time': '1430', 'rep_confirm': '1'},
+          {'menu': '5', 'rem_title': '3', 'rem_when': '1', 'rem_time': '0900'},
+          {'menu': '6', 'set_menu': '4', 'set_value': '1'})
+for params in WRITES:
     answer = call(client, pin='1234', **params)
-    assert 'go_to_folder=hangup' in answer, f'{params} must end the call: {answer}'
-    assert 'menu,' not in answer, f'{params} must not return to the menu'
-print('  ok  ענפי כתיבה מסתיימים בניתוק')
+    assert 'go_to_folder=hangup' not in answer, f'{params} must not hang up'
+    assert 'menu,no' in answer, f'{params} must return to the menu: {answer}'
+print('  ok  ענפי כתיבה חוזרים לתפריט ואינם מנתקים')
+
+with app.app_context():
+    before_vesetot = Veeset.query.filter_by(user_id=1).count()
+    from models import Reminder
+    before_reminders = Reminder.query.filter_by(user_id=1).count()
+for params in WRITES:
+    call(client, pin='1234', **params)
+    call(client, pin='1234', **params)
+with app.app_context():
+    from models import Reminder
+    assert Veeset.query.filter_by(user_id=1).count() == before_vesetot, \
+        'חזרה לענף הדיווח יצרה ראייה נוספת'
+    assert Reminder.query.filter_by(user_id=1).count() == before_reminders, \
+        'חזרה לענף התזכורת יצרה תזכורת נוספת'
+print('  ok  חזרה לאותו ענף אינה כותבת פעם שנייה')
 
 # בלם הלולאה — אם ימות מחזירה את אותה בחירה שוב ושוב במקום לשאול
+# MAX_MENU_ROUNDS עלה מאז שכל פעולה חוזרת לתפריט, ולכן הבלם נבדק מעליו
 runaway = client.get('/yemot?secret=' + SECRET + '&ApiPhone=' + PHONE
-                     + '&pin=1234' + '&menu=2' * 40)
+                     + '&pin=1234' + '&menu=2' * 45)
 answer = runaway.get_data(as_text=True)
 assert 'אירעה תקלה' in answer and 'go_to_folder=hangup' in answer, answer
 assert 'menu,' not in answer, 'the breaker must not hand back another menu'
@@ -232,10 +250,10 @@ check('weak pin rejected', call(client, pin='1234', menu='6', set_menu='2',
       ['נפוץ מדי', 'הקוד לא שונה'])
 check('pin mismatch', call(client, pin='1234', menu='6', set_menu='2',
                            set_pin='7391', set_pin2='8264'),
-      ['אינם זהים', 'הקוד לא שונה'])
+      ['אינם זהים', 'הקוד לא שונה', 'menu,no'])
 check('pin changed', call(client, pin='1234', menu='6', set_menu='2',
                           set_pin='7391', set_pin2='7391'),
-      ['הקוד עודכן'])
+      ['הקוד עודכן', 'menu,no'])
 with app.app_context():
     assert User.query.filter_by(phone=PHONE).one().check_pin_for(PHONE, '7391')
     print('  ok  pin changed by phone')

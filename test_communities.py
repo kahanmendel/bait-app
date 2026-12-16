@@ -337,7 +337,7 @@ check_tts('pick value', answer)
 assert 'ld_value' in answer
 answer = yemot(LEADER, pin='1234', ld_menu='2', ld_minhag='4', ld_value='1')
 check_tts('set group', answer)
-assert 'go_to_folder=hangup' in answer
+assert 'ld_menu,no' in answer
 with app.app_context():
     assert db.session.get(LeaderGroup, ids['closed']).minhag_haflagah_aruka is True
     assert User.query.filter_by(phone=CLOSED_USER).one()\
@@ -382,7 +382,7 @@ ok('מספר מקבוצה אחרת נדחה גם בטלפון')
 answer = yemot(LEADER, pin='1234', ld_menu='3', ld_phone=CLOSED_USER,
                ld_member_menu='1', ld_member_minhag='3', ld_member_value='1')
 check_tts('override', answer)
-assert 'go_to_folder=hangup' in answer
+assert 'ld_menu,no' in answer
 with app.app_context():
     assert User.query.filter_by(phone=CLOSED_USER).one()\
         .minhag_with_source('minhag_tikou') == (True, 'user')

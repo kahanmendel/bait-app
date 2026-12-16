@@ -207,7 +207,7 @@ assert ',record,' in answer and 'שרה' in answer
 ok('הקלטה אישית מציינת למי היא')
 
 answer = yemot(LEADER, ld_menu='4', ld_msg_target='1', ld_msg_rec='001')
-assert 'ההודעה נשמרה' in answer and 'go_to_folder=hangup' in answer
+assert 'ההודעה נשמרה' in answer and 'ld_menu,no' in answer
 with app.app_context():
     recorded = GroupMessage.query.filter_by(kind='recording').all()
     assert len(recorded) == 1, recorded
