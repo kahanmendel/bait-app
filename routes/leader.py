@@ -13,10 +13,11 @@ from flask import (Blueprint, render_template, redirect, url_for, flash,
 from flask_login import login_required, current_user
 
 from extensions import db
-from models import User, LeaderGroup, MINHAG_FIELDS, normalize_phone
+from models import (User, LeaderGroup, GroupMessage, MINHAG_FIELDS,
+                    normalize_phone)
 from logic.minhagim import apply_minhag_form
 from logic.reports import member_stats
-from logic import reset
+from logic import messages, reset
 
 leader_bp = Blueprint('leader', __name__)
 
@@ -57,9 +58,13 @@ def index():
     group = _my_group()
     members = User.query.filter_by(group_id=group.id)\
                         .order_by(User.name, User.phone).all()
+    sent = messages.recent_for_group(group)
     return render_template('leader.html', group=group,
                            community=group.community, members=members,
                            stats=member_stats(members),
+                           sent=sent,
+                           heard=lambda m: messages.heard_count(m),
+                           audience=lambda m: messages.audience_count(m),
                            minhag_fields=MINHAG_FIELDS)
 
 
@@ -146,3 +151,55 @@ def issue_reset_code(user_id):
     flash(f'קוד איפוס ל{target.name or target.phone}: {code} — '
           f'תקף לחצי שעה, ומוצג פעם אחת בלבד', 'success')
     return redirect(url_for('leader.member', user_id=target.id))
+
+
+@leader_bp.route('/leader/message', methods=['POST'])
+@login_required
+@leader_required
+def send_message():
+    """
+    הודעת טקסט לקבוצה או למשתמשת אחת.
+
+    היא נשמעת לנמענת בשיחה הבאה שלה לשלוחה, מוקראת ב-TTS, ואז מסומנת
+    כנשמעה. אין כאן ערוץ חיצוני ואין עלות.
+    """
+    group = _my_group()
+    body = (request.form.get('body') or '').strip()
+    if not body:
+        flash('ההודעה ריקה', 'danger')
+        return redirect(url_for('leader.index'))
+
+    target_user = None
+    phone = normalize_phone(request.form.get('phone'))
+    if request.form.get('target') == 'user':
+        if not phone:
+            flash('נא להקיש מספר טלפון להודעה אישית', 'danger')
+            return redirect(url_for('leader.index'))
+        target_user = User.query.filter_by(phone=phone,
+                                           group_id=group.id).first()
+        if target_user is None:
+            target_user = User.query.filter_by(phone_husband=phone,
+                                               group_id=group.id).first()
+        if target_user is None:
+            flash(f'המספר {phone} אינו שייך לאף בת בקבוצה שלך', 'danger')
+            return redirect(url_for('leader.index'))
+
+    message = messages.create(group, current_user, target_user=target_user,
+                              kind='text', body=body)
+    flash(f'ההודעה נשמרה ותישמע ל{message.target_label} '
+          'בשיחה הבאה שלה לשלוחה', 'success')
+    return redirect(url_for('leader.index'))
+
+
+@leader_bp.route('/leader/message/<int:message_id>/stop', methods=['POST'])
+@login_required
+@leader_required
+def stop_message(message_id):
+    """מפסיק הודעה שעוד לא נשמעה על ידי כולן."""
+    group = _my_group()
+    message = GroupMessage.query.filter_by(id=message_id,
+                                           group_id=group.id).first_or_404()
+    message.active = False
+    db.session.commit()
+    flash('ההודעה הופסקה ולא תישמע יותר', 'success')
+    return redirect(url_for('leader.index'))

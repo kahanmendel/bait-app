@@ -112,6 +112,33 @@ def read(messages, val_name, max_digits=None, min_digits=1, sec_wait=7,
     return 'read={}={}'.format(messages, ','.join(options))
 
 
+def record(messages, val_name, path, file_name, min_length=None,
+           max_length=None, no_confirm_menu=False, save_on_hangup=False,
+           append=False, re_enter=False) -> str:
+    """
+    השמעת הודעה והקלטה לקובץ.
+
+    סדר האפשרויות שונה מזה של הקשות, והוא קבוע על ידי ימות:
+        val_name, קריאה חוזרת, record, נתיב, שם קובץ, בלי תפריט אישור,
+        שמירה בניתוק, הוספה לקובץ קיים, אורך מינימלי, אורך מקסימלי
+
+    path הוא תיקייה במערכת הקבצים של ימות, למשל ivr2:/2/messages.
+    """
+    options = [
+        val_name,
+        'yes' if re_enter else 'no',
+        'record',
+        str(path),
+        str(file_name),
+        'no' if no_confirm_menu else '',
+        'yes' if save_on_hangup else '',
+        'yes' if append else '',
+        '' if min_length is None else str(min_length),
+        '' if max_length is None else str(max_length),
+    ]
+    return 'read={}={}'.format(messages, ','.join(options))
+
+
 def say(messages) -> str:
     """השמעת הודעה בלי לקרוא קלט."""
     return 'id_list_message=' + messages

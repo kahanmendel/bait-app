@@ -353,17 +353,34 @@ ok('הקשה 3 מחזירה את המנהג להגדרת הקהילה')
 answer = yemot(LEADER, pin='1234', ld_menu='3')
 assert 'ld_phone' in answer
 answer = yemot(LEADER, pin='1234', ld_menu='3', ld_phone=CLOSED_USER)
+check_tts('member menu', answer)
+assert 'ld_member_menu' in answer
+assert 'להגדרות ולהחרגות הקישי 1' in answer
+assert 'לסטטיסטיקת השימוש הקישי 2' in answer
+ok('אחרי המספר נפתח פיצול: הגדרות או סטטיסטיקה')
+
+answer = yemot(LEADER, pin='1234', ld_menu='3', ld_phone=CLOSED_USER,
+               ld_member_menu='1')
 check_tts('member settings', answer)
 assert 'ld_member_minhag' in answer
 assert 'לפי' in answer
-ok('המדריך שומע את ההגדרות של משתמשת לפי מספר טלפון')
+ok('1 פותח את ההגדרות וההחרגות')
+
+answer = yemot(LEADER, pin='1234', ld_menu='3', ld_phone=CLOSED_USER,
+               ld_member_menu='2')
+check_tts('member stats', answer)
+assert 'סטטיסטיקה' in answer and 'דיווחים' in answer
+assert 'ld_menu' in answer, 'סטטיסטיקה אמורה לחזור לתפריט'
+for forbidden in ('dateH-', 'עונת לילה', 'עונת יום'):
+    assert forbidden not in answer, f'הסטטיסטיקה חושפת {forbidden}'
+ok('2 מקריא סטטיסטיקה בלבד, בלי תאריכים ובלי עונות')
 
 answer = yemot(LEADER, pin='1234', ld_menu='3', ld_phone=OTHER)
 assert 'אינו שייך' in answer
 ok('מספר מקבוצה אחרת נדחה גם בטלפון')
 
 answer = yemot(LEADER, pin='1234', ld_menu='3', ld_phone=CLOSED_USER,
-               ld_member_minhag='3', ld_member_value='1')
+               ld_member_menu='1', ld_member_minhag='3', ld_member_value='1')
 check_tts('override', answer)
 assert 'go_to_folder=hangup' in answer
 with app.app_context():
@@ -372,7 +389,7 @@ with app.app_context():
 ok('המדריך מחריג יחיד מהטלפון')
 
 answer = yemot(LEADER, pin='1234', ld_menu='3', ld_phone=CLOSED_USER,
-               ld_member_minhag='3', ld_member_value='3')
+               ld_member_menu='1', ld_member_minhag='3', ld_member_value='3')
 with app.app_context():
     assert not User.query.filter_by(phone=CLOSED_USER).one()\
         .has_override('minhag_tikou')

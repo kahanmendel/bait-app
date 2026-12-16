@@ -43,6 +43,65 @@
 </div>
 
 <div class="card">
+    <h3 style="margin-bottom:6px;">📣 הודעות</h3>
+    <p style="font-size:12px;color:#666;margin-bottom:10px;">
+        ההודעה נשמעת לנמענת <strong>בשיחה הבאה שלה לשלוחה</strong>, ואז
+        מסומנת כנשמעה ואינה חוזרת. אין כאן שליחה יוצאת ואין עלות.
+        בטלפון אפשר גם להקליט הודעה בקול (הקשה 4 בתפריט הניהול).
+    </p>
+    <form method="POST" action="/leader/message">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:8px;">
+            <div>
+                <label style="font-size:12px;">למי</label>
+                <select name="target" onchange="document.getElementById('msgphone').style.display = this.value === 'user' ? 'block' : 'none';">
+                    <option value="group">כל הקבוצה</option>
+                    <option value="user">משתמשת אחת</option>
+                </select>
+            </div>
+            <div id="msgphone" style="display:none;">
+                <label style="font-size:12px;">מספר טלפון</label>
+                <input type="tel" name="phone" placeholder="05X-XXXXXXX" style="direction:ltr;text-align:right;">
+            </div>
+        </div>
+        <div class="form-group">
+            <label style="font-size:12px;">תוכן ההודעה</label>
+            <textarea name="body" rows="2" required style="width:100%;"
+                      placeholder="ההודעה תוקרא בקול, ולכן עדיף משפט קצר וברור"></textarea>
+        </div>
+        <button class="btn btn-primary">שמור הודעה</button>
+    </form>
+
+    {% if sent %}
+    <table style="width:100%;font-size:12px;margin-top:14px;border-collapse:collapse;">
+        <tr style="background:#e9ecef;">
+            <th style="padding:6px;text-align:right;">נשלחה</th>
+            <th style="padding:6px;text-align:right;">למי</th>
+            <th style="padding:6px;text-align:right;">תוכן</th>
+            <th style="padding:6px;text-align:right;">נשמעה</th>
+            <th style="padding:6px;"></th>
+        </tr>
+        {% for m in sent %}
+        <tr style="border-bottom:1px solid #dee2e6;{% if not m.active %}opacity:.5;{% endif %}">
+            <td style="padding:6px;">{{ m.created_at.strftime('%d/%m %H:%M') }}</td>
+            <td style="padding:6px;">{{ m.target_label }}</td>
+            <td style="padding:6px;">
+                {% if m.kind == 'recording' %}🎙️ הקלטה{% else %}{{ m.body }}{% endif %}
+            </td>
+            <td style="padding:6px;">{{ heard(m) }} מתוך {{ audience(m) }}</td>
+            <td style="padding:6px;">
+                {% if m.active %}
+                <form method="POST" action="/leader/message/{{ m.id }}/stop" style="display:inline;">
+                    <button class="btn" style="background:#95a5a6;color:white;font-size:11px;padding:3px 8px;">הפסק</button>
+                </form>
+                {% else %}<span style="color:#999;">הופסקה</span>{% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+</div>
+
+<div class="card">
     <h3 style="margin-bottom:10px;">בנות הקבוצה</h3>
     <form method="POST" action="/leader/find" style="display:flex;gap:8px;align-items:end;margin-bottom:12px;background:#f8f9fa;padding:10px;border-radius:8px;">
         <div><label style="font-size:12px;">איתור לפי מספר טלפון</label><input type="tel" name="phone" placeholder="05X-XXXXXXX" required></div>

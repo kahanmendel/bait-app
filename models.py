@@ -492,6 +492,58 @@ class AlertLog(db.Model):
     delivered = db.Column(db.Boolean, default=False)
 
 
+class GroupMessage(db.Model):
+    """
+    הודעה שהמדריך משאיר לקבוצה או למשתמשת אחת.
+
+    שני סוגים: הודעה מוקלטת, שנרשמת בשלוחה ומושמעת כקובץ, והודעת טקסט
+    שנכתבת באתר ומוקראת ב-TTS. השנייה עובדת בלי שום ערוץ חיצוני, והיא
+    הדרך לשלוח הודעה היום.
+
+    המסירה כאן היא **פסיבית**: ההודעה נשמעת למשתמשת בשיחה הבאה שלה, ולכן
+    אינה עולה דבר. delivered_at שמור למסירה יזומה — צינתוק או קמפיין —
+    שתיכנס ב-logic/messages.deliver בלי לגעת בשאר הזרימה.
+    """
+    __tablename__ = 'group_messages'
+    id = db.Column(db.Integer, primary_key=True)
+    group_id = db.Column(db.Integer, db.ForeignKey('leader_groups.id'),
+                         nullable=False, index=True)
+    created_by_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    # 'group' לכל הקבוצה, או 'user' למשתמשת אחת
+    target = db.Column(db.String(10), default='group')
+    target_user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    # 'text' נכתבת באתר ומוקראת ב-TTS, 'recording' מוקלטת בשלוחה
+    kind = db.Column(db.String(10), default='text')
+    body = db.Column(db.Text)
+    recording_path = db.Column(db.String(200))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    active = db.Column(db.Boolean, default=True)
+    # למסירה יזומה בעתיד
+    delivered_at = db.Column(db.DateTime)
+    delivered_via = db.Column(db.String(20))
+
+    group = db.relationship('LeaderGroup', foreign_keys=[group_id])
+    created_by = db.relationship('User', foreign_keys=[created_by_id])
+    target_user = db.relationship('User', foreign_keys=[target_user_id])
+
+    @property
+    def target_label(self):
+        if self.target == 'user' and self.target_user:
+            return self.target_user.name or self.target_user.phone
+        return 'כל הקבוצה'
+
+
+class MessageRead(db.Model):
+    """מי כבר שמעה הודעה. שומר שהיא תושמע פעם אחת, ומראה למדריך מי שמעה."""
+    __tablename__ = 'message_reads'
+    id = db.Column(db.Integer, primary_key=True)
+    message_id = db.Column(db.Integer, db.ForeignKey('group_messages.id'),
+                           nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'),
+                        nullable=False, index=True)
+    heard_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
 class PasswordReset(db.Model):
     """
     בקשת איפוס קוד אישי.

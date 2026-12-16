@@ -29,11 +29,17 @@ from flask import Blueprint, Response, request, current_app
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
-from models import (User, Veeset, Reminder, LeaderGroup, MINHAG_DEFAULTS,
-                    SOURCE_NAMES, normalize_phone)
+from models import (User, Veeset, Reminder, LeaderGroup, GroupMessage,
+                    MINHAG_DEFAULTS, SOURCE_NAMES, normalize_phone)
 from logic import yemot as y
 from logic.expected import get_user_expected
+from logic.messages import (create as create_message,
+                            mark_heard as mark_messages_heard,
+                            unheard_for as unheard_messages,
+                            record_name as message_file_name,
+                            record_path as message_path)
 from logic.phrasing import relative_phrase
+from logic.reports import member_stats
 from logic.zmanim import now_local
 from logic.tvila import calc_earliest_hefsek
 from logic import locations
@@ -228,7 +234,8 @@ def yemot_gateway():
     # ===== שלב 3: תפריט ראשי =====
     menu = _value(values, 'menu')
     if not menu:
-        return _reply(_main_menu(greet=user.name))
+        # הודעות מהמדריך נשמעות פעם אחת, לפני התפריט
+        return _reply(_main_menu(*_pending_messages(user), greet=user.name))
 
     # בלם: אם התפריט חוזר אלינו שוב ושוב בלי שהמתקשרת בחרה מחדש, מסיימים
     # במקום להמשיך להחזיר אותו
@@ -251,6 +258,30 @@ def yemot_gateway():
 
     # 9 או כל הקשה אחרת
     return _reply(_end(y.t('להתראות')))
+
+
+def _pending_messages(user):
+    """
+    הודעות מהמדריך שהמשתמשת עוד לא שמעה, ומיד מסומנות כנשמעו.
+
+    זו המסירה: בלי ערוץ חיצוני ובלי עלות. הודעת טקסט שנכתבה באתר מוקראת
+    ב-TTS, והודעה שהוקלטה בשלוחה מושמעת כקובץ.
+    """
+    pending = unheard_messages(user)
+    if not pending:
+        return []
+
+    parts = [y.t('יש לך הודעה מהמדריך' if len(pending) == 1
+                 else f'יש לך {len(pending)} הודעות מהמדריך')]
+    for message in pending:
+        if message.kind == 'recording' and message.recording_path:
+            parts.append(y.f(message.recording_path))
+        elif message.body:
+            parts.append(y.t(message.body))
+    parts.append(y.t('סוף ההודעות'))
+
+    mark_messages_heard(user, pending)
+    return parts
 
 
 def _main_menu(*messages, greet=None):
@@ -1180,12 +1211,13 @@ def _leader_menu(user, *messages):
     parts += [
         y.t('לשמיעת הגדרות הקבוצה הקישי 1'),
         y.t('לשינוי מנהג לכל הקבוצה הקישי 2'),
-        y.t('להגדרות של משתמשת לפי מספר טלפון הקישי 3'),
+        y.t('למשתמשת לפי מספר טלפון הקישי 3'),
+        y.t('להשארת הודעה הקישי 4'),
         y.t('לתפריט האישי שלך הקישי 8'),
         y.t('לסיום הקישי 9'),
     ]
     return y.read(y.msgs(*parts), 'ld_menu', max_digits=1, min_digits=1,
-                  digits_allowed=[1, 2, 3, 8, 9])
+                  digits_allowed=[1, 2, 3, 4, 8, 9])
 
 
 def _flow_leader(user, values):
@@ -1212,6 +1244,8 @@ def _flow_leader(user, values):
         return _leader_set_group(user, group, values)
     if choice == '3':
         return _leader_member(user, group, values)
+    if choice == '4':
+        return _leader_message(user, group, values)
     return _end(y.t('להתראות'))
 
 
@@ -1294,8 +1328,16 @@ def _leader_set_group(user, group, values):
                 y.t('השינוי חל על כל מי שאין לה החרגה אישית'))
 
 
+def _find_member(group, raw_phone):
+    """משתמשת מהקבוצה לפי מספר שלה או של בעלה, או None."""
+    phone = normalize_phone(_digits(raw_phone))
+    return (User.query.filter_by(phone=phone, group_id=group.id).first()
+            or User.query.filter_by(phone_husband=phone,
+                                    group_id=group.id).first())
+
+
 def _leader_member(user, group, values):
-    """הגדרות של משתמשת אחת, לפי מספר הטלפון שלה."""
+    """משתמשת אחת: הגדרות והחרגות, או סטטיסטיקת שימוש."""
     raw_phone = _value(values, 'ld_phone')
     if not raw_phone:
         return y.read(
@@ -1303,14 +1345,48 @@ def _leader_member(user, group, values):
             'ld_phone', max_digits=10, min_digits=9, typing_playback='Phone',
         )
 
-    phone = normalize_phone(_digits(raw_phone))
-    target = User.query.filter_by(phone=phone, group_id=group.id).first()
-    if target is None:
-        target = User.query.filter_by(phone_husband=phone,
-                                      group_id=group.id).first()
+    target = _find_member(group, raw_phone)
     if target is None:
         return _end(y.t('המספר שהוקש אינו שייך לאף משתמשת בקבוצה שלך'))
 
+    choice = _value(values, 'ld_member_menu')
+    if not choice:
+        return y.read(
+            y.msgs(y.t(f'נבחרה {target.name or "המשתמשת"}'),
+                   y.t('להגדרות ולהחרגות הקישי 1'),
+                   y.t('לסטטיסטיקת השימוש הקישי 2')),
+            'ld_member_menu', max_digits=1, min_digits=1,
+            digits_allowed=[1, 2],
+        )
+    if choice == '2':
+        return _leader_member_stats(user, target)
+    return _leader_member_settings(user, target, values)
+
+
+def _leader_member_stats(user, target):
+    """
+    סטטיסטיקת שימוש בלבד.
+
+    מספר דיווחים וותק גס, בלי תאריכים ובלי פרטי ראיות — אותה הגבלה שבאתר.
+    המטרה היא לדעת מי אינה משתמשת, ולא מה היא דיווחה.
+    """
+    stats = member_stats([target])[target.id]
+    parts = [y.t(f'סטטיסטיקה של {target.name or "המשתמשת"}'),
+             y.msgs(y.n(stats['count']), y.t('דיווחים')),
+             y.t(stats['recency'])]
+    if stats['review']:
+        parts.append(y.msgs(y.n(stats['review']),
+                            y.t('ראיות דורשות אימות עונה')))
+    if target.override_count:
+        parts.append(y.msgs(y.n(target.override_count),
+                            y.t('החרגות אישיות')))
+    else:
+        parts.append(y.t('בלי החרגות אישיות, יורשת הכל מהקבוצה'))
+    return _leader_menu(user, *parts)
+
+
+def _leader_member_settings(user, target, values):
+    """החרגה אישית למשתמשת אחת."""
     key = _value(values, 'ld_member_minhag')
     if not key:
         parts = [y.t(f'ההגדרות של {target.name or "המשתמשת"}')]
@@ -1341,3 +1417,56 @@ def _leader_member(user, group, values):
                            y.t(f'לפי {SOURCE_NAMES[source]}')))
     return _end(y.t(f'{name} הוחרג עבור המשתמשת'),
                 _say_minhag_value(field, target.minhag(field)))
+
+
+# ===== 4 — השארת הודעה =====
+
+
+def _leader_message(user, group, values):
+    """
+    הקלטת הודעה לכל הקבוצה או למשתמשת אחת.
+
+    ההודעה אינה נשלחת החוצה: היא נשמעת לנמענת בשיחה הבאה שלה לשלוחה, ואז
+    מסומנת כנשמעה. מסירה יזומה תיכנס ב-logic/messages.deliver.
+    """
+    target_choice = _value(values, 'ld_msg_target')
+    if not target_choice:
+        return y.read(
+            y.msgs(y.t('להודעה לכל הקבוצה הקישי 1'),
+                   y.t('להודעה למשתמשת אחת הקישי 2')),
+            'ld_msg_target', max_digits=1, min_digits=1, digits_allowed=[1, 2],
+        )
+
+    target_user = None
+    if target_choice == '2':
+        raw_phone = _value(values, 'ld_msg_phone')
+        if not raw_phone:
+            return y.read(
+                y.t('נא להקיש את מספר הטלפון של המשתמשת ולסיים בסולמית'),
+                'ld_msg_phone', max_digits=10, min_digits=9,
+                typing_playback='Phone',
+            )
+        target_user = _find_member(group, raw_phone)
+        if target_user is None:
+            return _end(y.t('המספר שהוקש אינו שייך לאף משתמשת בקבוצה שלך'))
+
+    who = (target_user.name or 'המשתמשת') if target_user else 'כל הקבוצה'
+    file_name = message_file_name(group.id, values.get('ApiCallId'))
+
+    if not _value(values, 'ld_msg_rec'):
+        return y.record(
+            y.msgs(y.t(f'ההודעה תישמע ל{who}'),
+                   y.t('נא להקליט אחרי הצפצוף, ולסיים בסולמית')),
+            'ld_msg_rec', message_path(), file_name,
+            min_length=1, max_length=180,
+        )
+
+    # אותה שיחה יכולה להגיע לכאן שוב, ולכן לא נוצרת הודעה שנייה לאותו קובץ
+    path = f'{message_path()}/{file_name}'
+    if GroupMessage.query.filter_by(group_id=group.id,
+                                    recording_path=path).first() is None:
+        create_message(group, user, kind='recording', target_user=target_user,
+                       recording_path=path)
+
+    return _end(y.t('ההודעה נשמרה'),
+                y.t(f'היא תישמע ל{who} בשיחה הבאה'))
