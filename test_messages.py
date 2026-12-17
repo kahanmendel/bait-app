@@ -122,7 +122,7 @@ with app.app_context():
 ok('שרה שומעת שתיים, ברכה רק את הקבוצתית, ובת קבוצה אחרת כלום')
 
 answer = yemot(ALICE)
-assert 'יש לך 2 הודעות מהמדריך' in answer, answer
+assert 'התקבלו 2 הודעות מהמדריך' in answer, answer
 assert 'שיעור בשבת בשמונה' in answer
 assert 'נא להתקשר אלי' in answer
 assert 'סוף ההודעות' in answer
@@ -130,12 +130,12 @@ assert 'menu,no' in answer, 'אחרי ההודעות צריך לבוא התפר�
 ok('שרה שומעת את שתיהן בכניסה, ואז את התפריט')
 
 answer = yemot(ALICE)
-assert 'הודעה מהמדריך' not in answer and 'שיעור בשבת' not in answer
+assert 'מהמדריך' not in answer and 'שיעור בשבת' not in answer
 assert 'menu,no' in answer
 ok('בשיחה הבאה הן כבר לא חוזרות')
 
 answer = yemot(BRACHA)
-assert 'יש לך הודעה מהמדריך' in answer, answer
+assert 'התקבלה הודעה מהמדריך' in answer, answer
 assert 'שיעור בשבת בשמונה' in answer
 assert 'נא להתקשר אלי' not in answer, 'ברכה שמעה הודעה אישית של אחרת'
 ok('ברכה שומעת רק את הקבוצתית, לא את האישית של שרה')
@@ -177,8 +177,8 @@ ok('מדריך אינו עוצר הודעה של קבוצה אחרת')
 print('\n=== בטלפון: סטטיסטיקה והקלטה ===')
 
 answer = yemot(LEADER)
-assert 'להשארת הודעה הקישי 4' in answer, answer
-assert 'למשתמשת לפי מספר טלפון הקישי 3' in answer
+assert 'להשארת הודעה להקיש 4' in answer, answer
+assert 'למשתמשת לפי מספר טלפון להקיש 3' in answer
 ok('תפריט המדריך כולל את שלוחה 4')
 
 answer = yemot(LEADER, ld_menu='3', ld_phone=ALICE, ld_member_menu='2')
@@ -190,7 +190,7 @@ ok('סטטיסטיקה מקריאה מספר דיווחים וותק, בלי ת�
 
 answer = yemot(LEADER, ld_menu='4')
 assert 'ld_msg_target' in answer
-assert 'להודעה לכל הקבוצה הקישי 1' in answer
+assert 'להודעה לכל הקבוצה להקיש 1' in answer
 ok('4 שואל למי ההודעה')
 
 answer = yemot(LEADER, ld_menu='4', ld_msg_target='1')

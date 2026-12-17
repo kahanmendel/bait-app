@@ -130,7 +130,7 @@ ok(f'{len(SUBMENUS)} תתי תפריטים — 0 מחזיר לתפריט הרא�
 
 fresh = Call(WOMAN)
 answer = fresh.press(menu='1', rp_menu='1')
-assert 'לחזרה לתפריט הקישי 0' in answer, answer
+assert 'לחזרה לתפריט להקיש 0' in answer, answer
 assert ',1.2.3.4.0,' in answer, answer
 ok('האפשרות נשמעת, ו-0 נמצא ברשימת הספרות המותרות')
 

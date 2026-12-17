@@ -72,8 +72,8 @@ ok('עונת לילה נאמרת כליל, ועונת יום כיום')
 print('\n=== התפריט הראשי ===')
 
 answer = yemot()
-for expected in ('לדיווחים ועדכונים הקישי 1', 'לימי פרישה ולטבילה הקישי 2',
-                 'לראיות אחרונות הקישי 3'):
+for expected in ('לדיווחים ועדכונים להקיש 1', 'לימי פרישה ולטבילה להקיש 2',
+                 'לראיות אחרונות להקיש 3'):
     assert expected in answer, answer
 ok('שלוש השלוחות הראשונות בשמן החדש')
 
@@ -82,9 +82,9 @@ print('\n=== 1 — דיווחים ועדכונים ===')
 
 answer = yemot(menu='1')
 assert 'rp_menu' in answer
-for expected in ('לדיווח ראייה חדשה הקישי 1',
-                 'לדיווח על הריון או סיומו הקישי 2',
-                 'לדיווח על הפסק טהרה הקישי 3'):
+for expected in ('לדיווח ראייה חדשה להקיש 1',
+                 'לדיווח על הריון או סיומו להקיש 2',
+                 'לדיווח על הפסק טהרה להקיש 3'):
     assert expected in answer, answer
 ok('תת התפריט מציע ראייה, הריון והפסק טהרה')
 
@@ -96,7 +96,7 @@ ok('1 פותח את דיווח הראייה')
 print('\n=== דיווח עכשיו ===')
 
 answer = yemot(menu='1', rp_menu='1')
-assert 'לדיווח על ראייה עכשיו הקישי 1' in answer, answer
+assert 'לדיווח על ראייה עכשיו להקיש 1' in answer, answer
 assert 'rep_when,no,1,1,7,No,no,no,,1.2.3.4' in answer, answer
 ok('האפשרות הראשונה היא עכשיו, ואחריה היום, אתמול ותאריך אחר')
 
@@ -130,7 +130,7 @@ answer = yemot(menu='1', rp_menu='1', rep_when='2', rep_time='1845',
                rep_confirm='1')
 assert 'הדיווח נקלט בהצלחה' in answer, answer
 assert 'קרובה לשקיעה' in answer and 'rep_city_fix' in answer, answer
-assert 'את רשומה לעיר' in answer, answer
+assert 'המספר רשום לעיר' in answer, answer
 ok('דיווח 15 דקות לפני השקיעה מפעיל את האזהרה ושואל על העיר')
 
 far = yemot(menu='1', rp_menu='1', rep_when='2', rep_time='1200',
@@ -260,8 +260,8 @@ print('\n=== 3 — ראיות אחרונות ===')
 
 answer = yemot(menu='3')
 assert 'sg_menu' in answer
-for expected in ('לראייה האחרונה הקישי 1', 'לשלוש הראיות האחרונות הקישי 2',
-                 'לטווח תאריכים הקישי 3'):
+for expected in ('לראייה האחרונה להקיש 1', 'לשלוש הראיות האחרונות להקיש 2',
+                 'לטווח תאריכים להקיש 3'):
     assert expected in answer, answer
 ok('תת התפריט מציע אחת, שלוש, או טווח')
 

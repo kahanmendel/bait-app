@@ -155,7 +155,7 @@ ok('הקוד של האישה נדחה בטלפון למספר הבעל')
 print('\n=== הרשמה טלפונית ===')
 client = app.test_client()
 answer = yemot(client, ApiPhone=NEWCOMER)
-assert 'reg_start' in answer and 'להרשמה הקישי 1' in answer, answer
+assert 'reg_start' in answer and 'להרשמה להקיש 1' in answer, answer
 ok('מספר לא מוכר מקבל הצעת הרשמה')
 
 answer = yemot(client, ApiPhone=NEWCOMER, reg_start='2')
@@ -202,7 +202,7 @@ ok('קודים שאינם תואמים לא יוצרים חשבון')
 
 answer = yemot(client, **base, reg_city='8', reg_pin='5073',
                reg_pin_confirm='5073')
-assert 'נרשמת בהצלחה' in answer and 'ממתין לאישור' in answer, answer
+assert 'ההרשמה הושלמה' in answer and 'ממתין לאישור' in answer, answer
 assert 'go_to_folder=hangup' in answer
 assert 'חיפה' in answer, answer
 ok('הרשמה מוצלחת, עם שם הקבוצה והעיר שנבחרה')

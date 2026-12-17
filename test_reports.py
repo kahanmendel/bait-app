@@ -175,7 +175,7 @@ rejected_answer = yemot(REJECTED_PHONE)
 print(pending_answer)
 print(rejected_answer)
 assert 'ממתין לאישור המנהל' in pending_answer
-assert 'נחסם' in rejected_answer and 'ממתין' not in rejected_answer
+assert 'חסום' in rejected_answer and 'ממתין' not in rejected_answer
 ok('ממתין שומע שממתינים לאישור, ונדחה שומע שנחסם')
 
 

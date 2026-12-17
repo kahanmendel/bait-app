@@ -355,8 +355,8 @@ assert 'ld_phone' in answer
 answer = yemot(LEADER, pin='1234', ld_menu='3', ld_phone=CLOSED_USER)
 check_tts('member menu', answer)
 assert 'ld_member_menu' in answer
-assert 'להגדרות ולהחרגות הקישי 1' in answer
-assert 'לסטטיסטיקת השימוש הקישי 2' in answer
+assert 'להגדרות ולהחרגות להקיש 1' in answer
+assert 'לסטטיסטיקת השימוש להקיש 2' in answer
 ok('אחרי המספר נפתח פיצול: הגדרות או סטטיסטיקה')
 
 answer = yemot(LEADER, pin='1234', ld_menu='3', ld_phone=CLOSED_USER,

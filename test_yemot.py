@@ -60,7 +60,7 @@ client = app.test_client()
 # מספר לא מוכר מגיע למסלול ההרשמה — הזרימה המלאה נבדקת ב-test_accounts.py
 response = client.get('/yemot', query_string={'secret': SECRET, 'ApiPhone': '0500000000'})
 check('unknown caller', response.get_data(as_text=True),
-      ['אינו רשום', 'להרשמה הקישי 1', 'reg_start,'])
+      ['אינו רשום', 'להרשמה להקיש 1', 'reg_start,'])
 
 response = client.get('/yemot', query_string={'secret': 'wrong', 'ApiPhone': PHONE})
 check('bad secret', response.get_data(as_text=True), ['שגיאת הגדרה'])
@@ -258,5 +258,26 @@ with app.app_context():
     assert User.query.filter_by(phone=PHONE).one().check_pin_for(PHONE, '7391')
     print('  ok  pin changed by phone')
 PIN = '7391'
+
+print('\n=== כל ההודעות בגוף שלישי ===')
+
+# השלוחה מדברת גם לאישה, גם לבעל שנכנס במספר שלו, וגם למדריך או למדריכה.
+# לכן אין בה פנייה בגוף שני בשום מין, אלא ניסוח לא נוכח.
+import re as _re
+
+SECOND_PERSON = [
+    'הקישי', 'הקש ', 'שלך', 'אתה ', 'שימי', 'שים לב', 'נרשמת', 'התקשרת',
+    'שבחרת', 'יש לך', 'אינך', 'תוכלי', 'תוכל ', 'אליך', 'אותך', 'עליך',
+    'תשמעי', 'קיבלת', 'בחרי', 'הקליטי', 'המתיני', 'עדכני', 'תקישי',
+]
+_source = open('routes/yemot.py', encoding='utf-8').read()
+_spoken = set(_re.findall(r"y\.t\(\s*f?'([^']+)'", _source))
+_spoken |= set(_re.findall(r'y\.t\(\s*f?"([^"]+)"', _source))
+
+_offenders = sorted(t for t in _spoken
+                    if any(word in t for word in SECOND_PERSON))
+assert not _offenders, 'פנייה בגוף שני: ' + ' | '.join(_offenders)
+print(f'  ok  {len(_spoken)} מחרוזות מוקראות, אף אחת אינה פונה בגוף שני')
+
 
 print('\n\nALL YEMOT TESTS PASSED')
