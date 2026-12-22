@@ -249,4 +249,29 @@ finally:
     os.environ.update(saved)
 
 
+print('\n=== הדוח על המסך ===')
+
+# אותו דוח בדיוק, בלי תלות ב-SMTP
+response = client.get('/admin/report')
+assert response.status_code == 200
+page = response.get_data(as_text=True)
+subject, body = None, None
+with app.app_context():
+    subject, body = build_users_report()
+for line in [l for l in body.split('\n') if l.strip()][:6]:
+    assert line.strip() in page, line
+ok('מסך הדוח מציג את אותו תוכן שנשלח במייל')
+
+saved = {name: os.environ.pop(name) for name in
+         ('ALERT_EMAIL', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD')}
+try:
+    page = client.get('/admin/report').get_data(as_text=True)
+    assert 'שליחת המייל אינה מוגדרת' in page
+    assert 'שליחה למייל' not in page, 'אין להציע שליחה כשאינה מוגדרת'
+    assert 'ממתינים לאישור' in page
+    ok('בלי SMTP הדוח עדיין נקרא, והכפתור שאינו עובד אינו מוצג')
+finally:
+    os.environ.update(saved)
+
+
 print('\n\nALL REPORT TESTS PASSED')

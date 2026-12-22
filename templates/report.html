@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}דוח מנויים{% endblock %}
+{% block content %}
+
+<div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+        <h2 style="margin:0;">📋 {{ subject }}</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a href="/admin" class="btn" style="background:#7f8c8d;color:white;padding:8px 14px;font-size:13px;text-decoration:none;border-radius:4px">חזרה לניהול</a>
+            {% if mail.ready %}
+            <a href="/admin/send-report" class="btn" style="background:#3498db;color:white;padding:8px 14px;font-size:13px;text-decoration:none;border-radius:4px">📧 שליחה למייל</a>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if not mail.ready %}
+    <p style="font-size:12px;color:#8a6d3b;background:#fff3e0;padding:8px 10px;border-radius:6px;">
+        שליחת המייל אינה מוגדרת, ולכן הדוח מוצג כאן בלבד. התוכן זהה למה
+        שהיה נשלח.
+    </p>
+    {% endif %}
+
+    <pre style="white-space:pre-wrap;word-break:break-word;direction:rtl;text-align:right;font-family:inherit;font-size:14px;line-height:1.7;background:#f8f9fa;padding:14px;border-radius:8px;margin:0;">{{ body }}</pre>
+</div>
+
+{% endblock %}

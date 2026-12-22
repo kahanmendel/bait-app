@@ -78,6 +78,21 @@ def delete(user_id):
     return redirect(url_for('admin.index'))
 
 
+@admin_bp.route('/admin/report')
+@login_required
+@admin_required
+def view_report():
+    """
+    אותו דוח בדיוק, על המסך במקום במייל.
+
+    הדוח נבנה מאותה build_users_report, ולכן מה שנראה כאן זהה למה שנשלח.
+    זה מה שמאפשר לראות אותו גם בלי הגדרת SMTP, ובלי להמתין לדוח המתוזמן.
+    """
+    subject, body = build_users_report()
+    return render_template('report.html', subject=subject, body=body,
+                           mail=config_status())
+
+
 @admin_bp.route('/admin/send-report')
 @login_required
 @admin_required
