@@ -449,8 +449,30 @@ python main.py            # http://127.0.0.1:5000
 מחליף את הקוד ואינו נוגע במשתנים. מגדירים פעם אחת.
 
 בטרמינל זה `--update-env-vars` ו**לא** `--set-env-vars`: השני מוחק את כל
-מה שלא נכתב בו, כולל `DATABASE_URL` ו-`YEMOT_API_SECRET`. גם צריך מפריד
-`^@^`, כי כתובת מייל מכילה `@` ובלעדיו gcloud מפצל את הערך באמצע.
+מה שלא נכתב בו, כולל `DATABASE_URL` ו-`YEMOT_API_SECRET`.
+
+המפריד בין המשתנים הוא פסיק כברירת מחדל, ואפשר להחליף אותו בתחילית
+`^תו^`. **התו הנבחר חייב להיות תו שאינו מופיע באף אחד מהערכים** — זו
+כל מטרתו. כאן הערכים כוללים כתובות מייל, ולכן `;` מתאים ו-`@` הוא
+בדיוק הבחירה הגרועה: gcloud יפצל על כל `@` שבתוך הכתובת, יקבל פריט
+בלי `=`, וייפול בשגיאת שימוש:
+
+```bash
+gcloud run services update bait-app --region=europe-west1 \
+  --project=project-027a37d6-72c3-49bc-9bf \
+  --update-env-vars="^;^ALERT_EMAIL=you@example.com;SMTP_HOST=smtp.gmail.com;SMTP_PORT=587;SMTP_USER=you@example.com;SMTP_PASSWORD=..."
+```
+
+לראות אילו משתנים יושבים על השירות, **בשמות בלבד ובלי אף ערך**:
+
+```bash
+gcloud run services describe bait-app --region=europe-west1 \
+  --project=project-027a37d6-72c3-49bc-9bf \
+  --format="value(spec.template.spec.containers[0].env[].name)"
+```
+
+החשבון השולח והיעד עצמאיים: `SMTP_USER` חייב להיות החשבון שבו נוצר
+ה-App Password, ו-`ALERT_EMAIL` יכול להיות כל כתובת אחרת.
 
 #### סוד או משתנה רגיל
 
