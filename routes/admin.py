@@ -4,7 +4,7 @@ from flask import Blueprint, render_template, redirect, url_for, flash
 from flask_login import login_required, current_user
 from extensions import db
 from models import User, PasswordReset
-from logic.alerts import send_email
+from logic.alerts import config_status, send_email
 from logic.reports import build_users_report
 from logic import reset
 
@@ -35,7 +35,8 @@ def index():
                .order_by(PasswordReset.created_at.desc()).limit(20).all()
                if r.is_open]
     waiting = [(r, db.session.get(User, r.user_id)) for r in pending]
-    return render_template('admin.html', users=users, waiting=waiting)
+    return render_template('admin.html', users=users, waiting=waiting,
+                           mail=config_status())
 
 
 @admin_bp.route('/admin/approve/<int:user_id>')

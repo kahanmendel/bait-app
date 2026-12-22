@@ -214,4 +214,39 @@ assert sent[1]['timeout'] == alerts_module.SMTP_TIMEOUT_REPORT == 20, sent[1]
 assert sent[0]['timeout'] < sent[1]['timeout']
 ok('התראה מוותרת אחרי 5 שניות, דוח ממתין עד 20')
 
+print('\n=== אבחון הגדרת המייל במסך הניהול ===')
+
+# כשהדוח אינו נשלח, השאלה הראשונה היא אם המשתנים הגיעו למופע שרץ
+status = alerts_module.config_status()
+assert status['ready'] is True, status
+assert status['missing'] == [], status
+ok('עם כל המשתנים האבחון מדווח שהשליחה מוגדרת')
+
+page = client.get('/admin').get_data(as_text=True)
+assert 'שליחת המייל אינה מוגדרת' not in page
+ok('כשהכל מוגדר אין כרטיס אזהרה במסך הניהול')
+
+saved = {name: os.environ.pop(name) for name in
+         ('ALERT_EMAIL', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD')}
+try:
+    status = alerts_module.config_status()
+    assert status['ready'] is False
+    assert set(status['missing']) == set(saved), status['missing']
+    assert status['present'] == []
+
+    # האבחון לעולם אינו מחזיר ערך, רק שמות
+    flat = repr(status)
+    for value in saved.values():
+        assert value not in flat, 'האבחון הדליף ערך'
+    ok('בלי המשתנים מדווח מה חסר, ובלי לחשוף שום ערך')
+
+    page = client.get('/admin').get_data(as_text=True)
+    assert 'שליחת המייל אינה מוגדרת' in page
+    assert 'ALERT_EMAIL' in page and 'SMTP_PASSWORD' in page
+    assert saved['SMTP_PASSWORD'] not in page, 'הסיסמה הודלפה לדף'
+    ok('הכרטיס מציג את השמות החסרים, ולא את הערכים')
+finally:
+    os.environ.update(saved)
+
+
 print('\n\nALL REPORT TESTS PASSED')

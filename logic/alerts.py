@@ -69,6 +69,36 @@ def _missing(config):
     return [name for name, value in required.items() if not value]
 
 
+def config_status():
+    """
+    מה מוגדר ומה חסר לשליחת מייל, בלי לחשוף שום ערך.
+
+    נועד למסך הניהול: כשהדוח אינו נשלח, השאלה הראשונה היא אם המשתנים
+    בכלל הגיעו למופע שרץ. Cloud Run מזריק K_REVISION לכל מופע, ולכן
+    אפשר לראות גם איזו רוויזיה מגישה — רוויזיה ישנה היא ההסבר הרגיל
+    לכך שהמשתנים הוגדרו ובכל זאת אינם נראים.
+
+    מוחזרים שמות בלבד. ערך של סוד אינו עובר כאן לעולם.
+    """
+    config = _config()
+    missing = _missing(config)
+    optional = {
+        'SMTP_PORT': os.getenv('SMTP_PORT'),
+        'SMTP_FROM': os.getenv('SMTP_FROM'),
+    }
+    return {
+        'ready': not missing,
+        'missing': missing,
+        'present': [name for name in
+                    ('ALERT_EMAIL', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD')
+                    if name not in missing],
+        'optional': {k: v for k, v in optional.items() if v},
+        'port': config['port'],
+        'revision': os.getenv('K_REVISION') or '—',
+        'service': os.getenv('K_SERVICE') or '—',
+    }
+
+
 def _recently_sent(key, min_interval_hours):
     """
     האם כבר נשלחה התראה באותו מזהה בחלון הזמן.
