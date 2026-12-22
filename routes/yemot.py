@@ -30,7 +30,8 @@ from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 from models import (User, Veeset, Reminder, LeaderGroup, GroupMessage,
-                    MINHAG_DEFAULTS, SOURCE_NAMES, normalize_phone)
+                    MINHAG_DEFAULTS, SOURCE_NAMES, normalize_phone,
+                    PIN_NOT_SET, JOIN_CODE_LENGTH)
 from logic import yemot as y
 from logic.expected import get_user_expected
 from logic.messages import (create as create_message,
@@ -42,7 +43,7 @@ from logic.phrasing import relative_phrase
 from logic.reports import member_stats
 from logic.zmanim import now_local
 from logic.tvila import calc_earliest_hefsek
-from logic import locations
+from logic import appsettings, locations
 from logic.locations import PHONE_CHOICES
 from logic.onah import (determine_onah_checked, hebrew_anchor_date,
                         near_boundary)
@@ -202,13 +203,18 @@ def yemot_gateway():
 
     user = _find_user(phone)
     if not user:
-        return _reply(_flow_register(phone, values))
+        return _reply(_flow_request_join(phone, values))
 
     if not user.is_approved:
         if user.status == 'rejected':
             return _reply(_end(y.t('החשבון חסום'),
                                y.t('נא לפנות למנהל המערכת')))
         return _reply(_end(y.t('החשבון ממתין לאישור המנהל')))
+
+    # מאושר אבל ההרשמה לא הושלמה — ממשיכים מאיפה שנעצרנו, בלי קוד
+    # אישי, כי עדיין אין אחד
+    if not user.registration_complete:
+        return _reply(_flow_complete(user, values))
 
     # ===== שלב 1: קוד PIN =====
     pin = _value(values, 'pin')
@@ -316,10 +322,20 @@ def _end(*messages):
 
 # ===== הרשמה טלפונית =====
 #
-# ארבעה שלבים: קוד הצטרפות לקבוצה, עיר, קוד אישי, ואישור הקוד. החשבון נוצר
-# לא מאושר — קוד ההצטרפות משייך לקבוצה בלבד ואינו מאשר כניסה, והאישור
-# נשאר שלב נפרד ב-approve_account. אין הענקת הרשאות ניהול דרך הטלפון, כי
-# מזהה מתקשר ניתן לזיוף.
+# שני שלבים נפרדים, ובאמצע אישור אנושי:
+#
+#   1. מספר לא מוכר מבקש להצטרף. נוצר חשבון ריק, לא מאושר, בלי קבוצה
+#      ובלי קוד אישי. זה כל מה שהשלב הזה עושה.
+#   2. אחרי שהמנהל אישר, אותו מספר מתקשר שוב ומשלים: קוד הצטרפות, שם
+#      בזיהוי דיבור, עיר, וקוד אישי.
+#
+# הסדר הזה מכוון: האישור הוא השער, והוא קודם לכל השאר. עד שהוא לא
+# ניתן, המתקשר אינו מגיע לשום מסך שכותב נתונים.
+#
+# במצב אישור אוטומטי (מסך הניהול) השלב הראשון מאשר מיד וממשיך לשלב
+# השני באותה שיחה, כדי שאפשר יהיה לבדוק את כל המסלול ברצף.
+#
+# אין הענקת הרשאות ניהול דרך הטלפון, כי מזהה מתקשר ניתן לזיוף.
 
 
 def _city_menu(val_name, *messages, other_label=None):
@@ -336,13 +352,13 @@ def _register_city_menu(*messages):
     return _city_menu('reg_city', *messages)
 
 
-def _flow_register(phone, values):
+def _flow_request_join(phone, values):
     """
-    הרשמה למספר שאינו מוכר.
+    שלב 1 — מספר לא מוכר מבקש להצטרף.
 
-    העיר נבחרת כבר כאן ולא נשארת על ברירת מחדל, כי היא קובעת את הנץ ואת
-    השקיעה, ולכן את העונה. ההפרש בין צפון הארץ לדרומה הוא כמה דקות — מספיק
-    כדי להפוך עונה בראייה שקרובה לשקיעה.
+    נוצר חשבון ריק בלבד. אין כאן קוד הצטרפות, אין עיר ואין קוד אישי:
+    כל אלה מגיעים רק אחרי שהמנהל אישר. חשבון בלי קוד אישי מסומן
+    בסנטינל PIN_NOT_SET, ולכן אינו יכול להיכנס לשום מקום.
     """
     if not phone:
         return _end(y.t('לא ניתן לזהות את המספר שממנו הגיעה השיחה'),
@@ -352,45 +368,100 @@ def _flow_register(phone, values):
     if not start:
         return y.read(
             y.msgs(y.t('המספר שממנו הגיעה השיחה אינו רשום במערכת'),
-                   y.t('להרשמה להקיש 1'),
+                   y.t('לבקשת הצטרפות להקיש 1'),
                    y.t('לסיום להקיש 2')),
             'reg_start', max_digits=1, min_digits=1, digits_allowed=[1, 2],
         )
     if start != '1':
         return _end(y.t('להתראות'))
 
-    # ===== קוד ההצטרפות לקבוצה =====
-    raw_code = _value(values, 'reg_code')
-    if not raw_code:
-        return y.read(
-            y.msgs(y.t('נא להקיש את קוד ההצטרפות שהתקבל מהמדריך'),
-                   y.t('ולסיים בסולמית')),
-            'reg_code', max_digits=12, min_digits=4,
-        )
+    auto = appsettings.auto_approve_on()
+    user = User(phone=phone, is_approved=auto, pin_hash=PIN_NOT_SET)
+    db.session.add(user)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        # שיחה מקבילה מאותו מספר הספיקה לפתוח את הבקשה
+        db.session.rollback()
+        user = _find_user(phone)
+        if user is None:
+            return _end(y.t('אירעה תקלה'), y.t('נא להתקשר שוב'))
 
-    group = LeaderGroup.query.filter_by(
-        join_code=_digits(raw_code), active=True).first()
-    if group is None:
-        return _end(y.t('קוד ההצטרפות אינו מוכר'),
-                    y.t('נא לבדוק אותו מול המדריך ולהתקשר שוב'))
+    if not user.is_approved:
+        return _end(y.t('הבקשה נשלחה לאישור המנהל'),
+                    y.t('לאחר האישור יש להתקשר שוב להשלמת ההרשמה'))
+
+    # אישור אוטומטי — ממשיכים באותה שיחה
+    return _flow_complete(user, values,
+                          y.t('הבקשה נשלחה לאישור המנהל'),
+                          y.t('הבקשה אושרה'))
+
+
+def _flow_complete(user, values, *greeting):
+    """
+    שלב 2 — השלמת ההרשמה אחרי האישור.
+
+    קוד הצטרפות, שם בזיהוי דיבור, עיר, וקוד אישי עם אימות. אין כאן
+    בדיקת קוד אישי בכניסה, כי עדיין אין אחד; הזיהוי הוא לפי המספר,
+    בדיוק כמו בשלב הבקשה.
+    """
+    parts = list(greeting)
+
+    # ===== קוד ההצטרפות לקבוצה =====
+    if user.group_id is None:
+        raw_code = _value(values, 'reg_code')
+        if not raw_code:
+            return y.read(
+                y.msgs(*(parts + [
+                    y.t('נא להקיש את קוד המדריך'),
+                    y.t(f'{JOIN_CODE_LENGTH} ספרות')])),
+                'reg_code', max_digits=JOIN_CODE_LENGTH,
+                min_digits=JOIN_CODE_LENGTH,
+            )
+
+        group = LeaderGroup.query.filter_by(
+            join_code=_digits(raw_code), active=True).first()
+        if group is None:
+            return _end(y.t('קוד המדריך אינו מוכר'),
+                        y.t('נא לבדוק אותו מול המדריך ולהתקשר שוב'))
+        user.group_id = group.id
+        db.session.commit()
+        parts.append(y.t(f'ההצטרפות לקבוצה {group.name} '
+                         f'בקהילה {group.community.name}'))
+
+    group = user.group
+
+    # ===== השם, בזיהוי דיבור =====
+    if not user.name:
+        spoken = _value(values, 'reg_name')
+        if not spoken:
+            return y.stt(
+                y.msgs(*(parts + [y.t('נא לומר את השם המלא אחרי הצפצוף')])),
+                'reg_name', block_typing=True)
+        name = y.clean(spoken).strip()
+        if not name:
+            return _end(y.t('לא זוהה שם'), y.t('נא להתקשר שוב'))
+        user.name = name[:100]
+        db.session.commit()
+        parts.append(y.t(f'השם שנקלט {user.name}'))
 
     # ===== העיר =====
     city_key = _value(values, 'reg_city')
     if not city_key:
-        return _register_city_menu(
-            y.t(f'ההצטרפות לקבוצה {group.name} בקהילה {group.community.name}'))
+        return _register_city_menu(*parts)
 
     # ===== הקוד האישי, עם ניסיון שני =====
     chosen = _value(values, 'reg_pin')
     if not chosen:
         return y.read(
-            y.msgs(y.t('נא לבחור קוד אישי בן ארבע עד שמונה ספרות'),
-                   y.t('הקוד לא יכול להיות ספרות עוקבות או אותה ספרה'),
-                   y.t('ולסיים בסולמית')),
+            y.msgs(*(parts + [
+                y.t('נא לבחור קוד אישי בן ארבע עד שמונה ספרות'),
+                y.t('הקוד לא יכול להיות ספרות עוקבות או אותה ספרה'),
+                y.t('ולסיים בסולמית')])),
             'reg_pin', max_digits=8, min_digits=4,
         )
 
-    valid, reason = validate_pin(chosen, phone)
+    valid, reason = validate_pin(chosen, user.phone)
     if not valid:
         second = _value(values, 'reg_pin_2nd')
         if not second:
@@ -398,7 +469,7 @@ def _flow_register(phone, values):
                 y.msgs(y.t(reason), y.t('נא לבחור קוד אחר ולסיים בסולמית')),
                 'reg_pin_2nd', max_digits=8, min_digits=4,
             )
-        valid, reason = validate_pin(second, phone)
+        valid, reason = validate_pin(second, user.phone)
         if not valid:
             return _end(y.t(reason), y.t('נא להתקשר שוב ולבחור קוד אחר'))
         chosen = second
@@ -412,28 +483,19 @@ def _flow_register(phone, values):
     if confirm != chosen:
         return _end(y.t('הקודים שהוקשו אינם זהים'), y.t('נא להתקשר שוב'))
 
-    # ===== יצירת החשבון =====
-    user = User(phone=phone, group_id=group.id, is_approved=False)
+    # ===== סיום =====
     user.set_pin(chosen)
     if city_key != '9':
         locations.apply_to(user, PHONE_CHOICES[city_key][0])
-    db.session.add(user)
-    try:
-        db.session.commit()
-    except IntegrityError:
-        # שיחה מקבילה מאותו מספר הספיקה לרשום אותו
-        db.session.rollback()
-        return _end(y.t('המספר כבר רשום במערכת'))
+    db.session.commit()
 
-    parts = [y.t('ההרשמה הושלמה'),
-             y.t(f'לקבוצה {group.name}')]
+    done = [y.t('ההרשמה הושלמה'), y.t(f'לקבוצה {group.name}')]
     if city_key == '9':
-        parts.append(y.t('את העיר אפשר לבחור באתר, והיא משפיעה על חישוב העונה'))
+        done.append(y.t('את העיר אפשר לבחור באתר, והיא משפיעה על חישוב העונה'))
     else:
-        parts.append(y.t(f'העיר שנבחרה {user.location_name}'))
-    parts += [y.t('החשבון ממתין לאישור'),
-              y.t('לאחר האישור אפשר להתקשר שוב ולהזדהות בקוד שנבחר')]
-    return _end(*parts)
+        done.append(y.t(f'העיר שנבחרה {user.location_name}'))
+    done.append(y.t('אפשר להתקשר שוב ולהזדהות בקוד שנבחר'))
+    return _end(*done)
 
 
 # ===== 1 — דיווחים ועדכונים =====

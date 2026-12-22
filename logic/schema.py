@@ -50,6 +50,30 @@ def ensure_join_codes(db):
     return added
 
 
+def shorten_join_codes(db, length=None):
+    """
+    מקצר קודי הצטרפות ארוכים לאורך הנוכחי. מחזיר כמה הוחלפו.
+
+    רץ בעליית השרת. בטוח לחזרה — קוד שכבר באורך הנכון מדולג, ולכן
+    אחרי הריצה הראשונה זו פעולה ריקה. הקודים הישנים מפסיקים לעבוד,
+    וזה מכוון: שני אורכים במקביל היו מחייבים את השלוחה לקבל גם 3 וגם
+    6 ספרות, ואז 3 ספרות לעולם לא היו נקראות בלי סולמית.
+    """
+    from models import LeaderGroup, generate_join_code, JOIN_CODE_LENGTH
+
+    target = length or JOIN_CODE_LENGTH
+    changed = 0
+    for group in LeaderGroup.query.all():
+        code = (group.join_code or '').strip()
+        if len(code) == target and code.isdigit():
+            continue
+        group.join_code = generate_join_code(target)
+        changed += 1
+    if changed:
+        db.session.commit()
+    return changed
+
+
 def ensure_schema(db):
     """מוסיף את העמודות החסרות ומחזיר את רשימת מה שנוסף בפועל."""
     inspector = inspect(db.engine)

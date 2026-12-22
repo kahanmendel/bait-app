@@ -1,12 +1,13 @@
 from datetime import datetime
 
-from flask import Blueprint, render_template, redirect, url_for, flash
+from flask import (Blueprint, render_template, redirect, url_for,
+                   flash, request)
 from flask_login import login_required, current_user
 from extensions import db
 from models import User, PasswordReset
 from logic.alerts import config_status, send_email
 from logic.reports import build_users_report
-from logic import reset
+from logic import appsettings, reset
 
 admin_bp = Blueprint('admin', __name__)
 
@@ -36,7 +37,44 @@ def index():
                if r.is_open]
     waiting = [(r, db.session.get(User, r.user_id)) for r in pending]
     return render_template('admin.html', users=users, waiting=waiting,
-                           mail=config_status())
+                           mail=config_status(),
+                           auto_approve=appsettings.auto_approve_on())
+
+
+@admin_bp.route('/admin/auto-approve', methods=['POST'])
+@login_required
+@admin_required
+def toggle_auto_approve():
+    """
+    אישור אוטומטי זמני, לבדיקות.
+
+    כשהוא פעיל, מספר חדש שמבקש להצטרף מאושר מיד וממשיך באותה שיחה
+    להשלמת ההרשמה, במקום להמתין. ההפעלה מאשרת גם את כל מי שכבר ממתין,
+    אחרת היו נשארים תלויים.
+
+    זה פותח את המערכת לכל מי שיש לו קוד מדריך, ולכן המצב מוצג בבירור
+    במסך ומיועד לכיבוי אחרי הבדיקות.
+    """
+    enabled = request.form.get('enabled') == '1'
+    appsettings.set_auto_approve(enabled)
+
+    approved = 0
+    if enabled:
+        for user in User.query.filter_by(is_approved=False).all():
+            if user.status == 'rejected':
+                continue
+            user.is_approved = True
+            approved += 1
+        if approved:
+            db.session.commit()
+
+    if enabled:
+        note = f', ואושרו {approved} בקשות שהמתינו' if approved else ''
+        flash(f'אישור אוטומטי הופעל{note}. '
+              'כל מספר חדש יאושר מיד — להשאיר רק לזמן הבדיקות', 'warning')
+    else:
+        flash('אישור אוטומטי כובה. בקשות חדשות ימתינו לאישור', 'success')
+    return redirect(url_for('admin.index'))
 
 
 @admin_bp.route('/admin/approve/<int:user_id>')

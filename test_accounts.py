@@ -152,35 +152,75 @@ answer = yemot(client, ApiPhone=HUSBAND, pin='7391')
 assert 'שגוי' in answer, f'wife pin was accepted for the husband: {answer}'
 ok('הקוד של האישה נדחה בטלפון למספר הבעל')
 
-print('\n=== הרשמה טלפונית ===')
+print('\n=== שלב 1: בקשת הצטרפות ===')
+# האישור הוא השער, והוא קודם לקוד המדריך, לשם ולעיר
 client = app.test_client()
 answer = yemot(client, ApiPhone=NEWCOMER)
-assert 'reg_start' in answer and 'להרשמה להקיש 1' in answer, answer
-ok('מספר לא מוכר מקבל הצעת הרשמה')
+assert 'reg_start' in answer and 'לבקשת הצטרפות להקיש 1' in answer, answer
+ok('מספר לא מוכר מקבל הצעת בקשה')
 
 answer = yemot(client, ApiPhone=NEWCOMER, reg_start='2')
-assert 'go_to_folder=hangup' in answer and 'reg_pin' not in answer
-ok('סירוב מנתק')
-
-answer = yemot(client, ApiPhone=NEWCOMER, reg_start='1')
-assert 'reg_code,' in answer and 'קוד ההצטרפות' in answer, answer
-ok('מבקשים קודם את קוד ההצטרפות')
-
-answer = yemot(client, ApiPhone=NEWCOMER, reg_start='1', reg_code='999999')
-assert 'אינו מוכר' in answer and 'go_to_folder=hangup' in answer, answer
+assert 'go_to_folder=hangup' in answer and 'reg_code' not in answer
 with app.app_context():
     assert User.query.filter_by(phone=NEWCOMER).first() is None
-ok('קוד שאינו מוכר אינו יוצר חשבון')
+ok('סירוב מנתק ואינו יוצר חשבון')
 
-base = {'ApiPhone': NEWCOMER, 'reg_start': '1', 'reg_code': JOIN_CODE}
+answer = yemot(client, ApiPhone=NEWCOMER, reg_start='1')
+assert 'הבקשה נשלחה לאישור המנהל' in answer, answer
+assert 'go_to_folder=hangup' in answer
+assert 'reg_code' not in answer, 'אסור להמשיך לקוד המדריך לפני אישור'
+ok('הבקשה נרשמת, והשיחה מסתיימת לפני כל שלב אחר')
+
+with app.app_context():
+    newcomer = User.query.filter_by(phone=NEWCOMER).first()
+    assert newcomer is not None, 'הבקשה לא נוצרה'
+    assert newcomer.is_approved is False
+    assert newcomer.is_admin is False, 'אין הרשאות ניהול דרך הטלפון'
+    assert newcomer.group_id is None, 'אין שיוך לפני אישור'
+    assert newcomer.has_pin is False, 'אין קוד אישי בשלב הזה'
+    assert newcomer.registration_complete is False
+    assert newcomer.check_pin_for(NEWCOMER, '5073') is False
+    assert newcomer.check_pin_for(NEWCOMER, '') is False
+ok('החשבון נוצר ריק, בלי קוד אישי שאפשר להיכנס איתו')
+
+answer = yemot(app.test_client(), ApiPhone=NEWCOMER)
+assert 'ממתין לאישור' in answer, answer
+assert 'reg_code' not in answer, 'ממתין לאישור אינו ממשיך להרשמה'
+ok('שיחה נוספת לפני אישור נעצרת באותה נקודה')
+
+print('\n=== שלב 2: השלמה אחרי אישור ===')
+with app.app_context():
+    newcomer = User.query.filter_by(phone=NEWCOMER).first()
+    newcomer.is_approved = True
+    db.session.commit()
+
+client = app.test_client()
+answer = yemot(client, ApiPhone=NEWCOMER)
+assert 'reg_code,' in answer and 'קוד המדריך' in answer, answer
+assert f'{len(JOIN_CODE)} ספרות' in answer, answer
+assert 'reg_code,no,3,3' in answer, 'קוד המדריך הוא שלוש ספרות'
+ok('אחרי האישור מבקשים את קוד המדריך, בן שלוש ספרות')
+
+answer = yemot(client, ApiPhone=NEWCOMER, reg_code='999')
+assert 'אינו מוכר' in answer and 'go_to_folder=hangup' in answer, answer
+with app.app_context():
+    assert User.query.filter_by(phone=NEWCOMER).first().group_id is None
+ok('קוד שאינו מוכר אינו משייך לקבוצה')
+
+base = {'ApiPhone': NEWCOMER, 'reg_code': JOIN_CODE}
+answer = yemot(client, **base)
+assert 'reg_name,no,voice' in answer, answer
+assert 'לומר את השם המלא' in answer, answer
+ok('אחרי קוד תקין מבקשים את השם בזיהוי דיבור')
+
+base['reg_name'] = 'מרים כהן'
 answer = yemot(client, **base)
 assert 'reg_city,' in answer and 'ירושלים' in answer, answer
-ok('אחרי קוד תקין בוחרים עיר')
+ok('אחרי השם בוחרים עיר')
 
 answer = yemot(client, **base, reg_city='8')
 assert 'reg_pin,' in answer, answer
 
-# קוד קל נדחה, ונותנים הזדמנות שנייה
 answer = yemot(client, **base, reg_city='8', reg_pin='1234')
 assert 'reg_pin_2nd,' in answer and 'נפוץ מדי' in answer, answer
 ok('קוד קל נדחה בהסבר, ומוצעת בחירה שנייה')
@@ -188,50 +228,42 @@ ok('קוד קל נדחה בהסבר, ומוצעת בחירה שנייה')
 answer = yemot(client, **base, reg_city='8', reg_pin='1234', reg_pin_2nd='4321')
 assert 'go_to_folder=hangup' in answer and 'להתקשר שוב' in answer, answer
 with app.app_context():
-    assert User.query.filter_by(phone=NEWCOMER).first() is None
-ok('שני קודים קלים ברצף מסיימים את השיחה בלי ליצור חשבון')
+    assert User.query.filter_by(phone=NEWCOMER).first().has_pin is False
+ok('שני קודים קלים ברצף אינם קובעים קוד')
 
-answer = yemot(client, **base, reg_city='8', reg_pin='5073')
-assert 'reg_pin_confirm,' in answer, answer
 answer = yemot(client, **base, reg_city='8', reg_pin='5073',
                reg_pin_confirm='9999')
 assert 'אינם זהים' in answer, answer
 with app.app_context():
-    assert User.query.filter_by(phone=NEWCOMER).first() is None, 'mismatch must not register'
-ok('קודים שאינם תואמים לא יוצרים חשבון')
+    assert User.query.filter_by(phone=NEWCOMER).first().has_pin is False
+ok('קודים שאינם תואמים אינם קובעים קוד')
 
 answer = yemot(client, **base, reg_city='8', reg_pin='5073',
                reg_pin_confirm='5073')
-assert 'ההרשמה הושלמה' in answer and 'ממתין לאישור' in answer, answer
+assert 'ההרשמה הושלמה' in answer and 'חיפה' in answer, answer
 assert 'go_to_folder=hangup' in answer
-assert 'חיפה' in answer, answer
-ok('הרשמה מוצלחת, עם שם הקבוצה והעיר שנבחרה')
+ok('השלמה מוצלחת, עם שם הקבוצה והעיר')
 
 with app.app_context():
     newcomer = User.query.filter_by(phone=NEWCOMER).first()
     assert newcomer is not None, 'user was not created'
-    assert newcomer.is_approved is False, 'phone registration must not self approve'
     assert newcomer.is_admin is False, 'phone registration must never grant admin'
+    assert newcomer.name == 'מרים כהן', newcomer.name
+    assert newcomer.group_id is not None, 'השיוך לקבוצה נשמר'
+    assert newcomer.has_pin is True
+    assert newcomer.registration_complete is True
     assert newcomer.check_pin_for(NEWCOMER, '5073')
-    assert newcomer.group_id is not None, 'join code must assign the group'
     assert newcomer.location_name == 'חיפה', newcomer.location_name
     assert abs(newcomer.location_lat - 32.7940) < 0.01, newcomer.location_lat
-    ok('החשבון נוצר לא מאושר, משויך לקבוצה, ועם הקואורדינטות של העיר')
+ok('השם מזיהוי הדיבור, הקבוצה, הקוד והקואורדינטות נשמרו')
 
-print('\n=== מתקשר שנרשם ועדיין לא אושר ===')
+print('\n=== אחרי ההשלמה נכנסים רגיל ===')
 answer = yemot(app.test_client(), ApiPhone=NEWCOMER)
-assert 'ממתין לאישור המנהל' in answer, answer
-assert 'pin,' not in answer, 'must not ask for a pin before approval'
-ok('שומע ממתין לאישור המנהל ולא מתבקש קוד')
-
-print('\n=== המנהל מאשר, ואז אפשר להיכנס ===')
-with app.app_context():
-    newcomer = User.query.filter_by(phone=NEWCOMER).first()
-    newcomer.is_approved = True
-    db.session.commit()
+assert 'pin,' in answer and 'הקוד האישי' in answer, answer
+assert 'reg_code' not in answer, 'הרשמה שהושלמה אינה חוזרת על עצמה'
 answer = yemot(app.test_client(), ApiPhone=NEWCOMER, pin='5073')
 assert 'menu,' in answer, answer
-ok('אחרי אישור מגיע התפריט')
+ok('הזדהות בקוד שנבחר מגיעה לתפריט')
 
 print('\n=== חסימת מזהה ===')
 answer = yemot(app.test_client(), ApiPhone='')

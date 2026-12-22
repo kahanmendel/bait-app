@@ -139,6 +139,41 @@ def record(messages, val_name, path, file_name, min_length=None,
     return 'read={}={}'.format(messages, ','.join(options))
 
 
+def stt(messages, val_name, lang='', block_typing=False, max_digits=None,
+        max_length=None, quiet_max=None, records_engine=False,
+        re_enter=False) -> str:
+    """
+    השמעת הודעה וקבלת טקסט בזיהוי דיבור.
+
+    סדר האפשרויות קבוע על ידי ימות, והשדה השלישי הוא voice ולא stt:
+        val_name, קריאה חוזרת, voice, שפה, חסימת הקשה, מקסימום ספרות,
+        שקט מרבי, אורך מרבי, מנוע הקלטות
+
+    שתי מלכודות בפורמט:
+    - חסימת הקשה נשלחת כ-no, כלומר הערך 'no' פירושו *אסור* להקיש. ריק
+      פירושו שהמשתמשת יכולה גם לדבר וגם להקיש.
+    - שקט מרבי ואורך מרבי תקפים רק עם מנוע ההקלטות, ולכן הם נחסמים כאן
+      ולא נשלחים בשקט לימות שתתעלם מהם.
+
+    שפה ריקה פירושה ברירת המחדל של השלוחה, שהיא עברית.
+    """
+    if not records_engine and (quiet_max is not None or max_length is not None):
+        raise ValueError('שקט מרבי ואורך מרבי דורשים את מנוע ההקלטות')
+
+    options = [
+        val_name,
+        'yes' if re_enter else 'no',
+        'voice',
+        lang or '',
+        'no' if block_typing else '',
+        '' if max_digits is None else str(max_digits),
+        '' if quiet_max is None else str(quiet_max),
+        '' if max_length is None else str(max_length),
+        'record' if records_engine else '',
+    ]
+    return 'read={}={}'.format(messages, ','.join(options))
+
+
 def say(messages) -> str:
     """השמעת הודעה בלי לקרוא קלט."""
     return 'id_list_message=' + messages

@@ -2,6 +2,32 @@
 {% block title %}ניהול משתמשים{% endblock %}
 {% block content %}
 
+<div class="card" style="{% if auto_approve %}background:#fff3cd;border:2px solid #f0ad4e;{% else %}background:#f8f9fa;{% endif %}">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+            {% if auto_approve %}
+            <strong>⚡ אישור אוטומטי פעיל</strong>
+            <p style="font-size:12px;color:#8a6d3b;margin:4px 0 0;">
+                כל מספר חדש מאושר מיד וממשיך באותה שיחה להקשת קוד המדריך.
+                מצב לבדיקות — כל מי שיש לו קוד מדריך נכנס בלי אישור.
+            </p>
+            {% else %}
+            <strong>🔒 בקשות חדשות ממתינות לאישור</strong>
+            <p style="font-size:12px;color:#666;margin:4px 0 0;">
+                אפשר להפעיל אישור אוטומטי זמני לבדיקות. ההפעלה מאשרת גם את
+                מי שכבר ממתין.
+            </p>
+            {% endif %}
+        </div>
+        <form method="POST" action="/admin/auto-approve">
+            <input type="hidden" name="enabled" value="{{ '0' if auto_approve else '1' }}">
+            <button class="btn" style="background:{{ '#c0392b' if auto_approve else '#f0ad4e' }};color:white;font-size:13px;padding:8px 14px;white-space:nowrap;">
+                {{ 'כיבוי אישור אוטומטי' if auto_approve else 'הפעלת אישור אוטומטי' }}
+            </button>
+        </form>
+    </div>
+</div>
+
 {% if not mail.ready %}
 <div class="card" style="background:#fdecea;border:2px solid #e74c3c;">
     <strong>📭 שליחת המייל אינה מוגדרת</strong>

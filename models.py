@@ -199,8 +199,34 @@ class User(UserMixin, db.Model):
     def set_pin(self, pin):
         self.pin_hash = generate_password_hash(str(pin))
 
+    @property
+    def has_pin(self):
+        """
+        האם נקבע קוד אישי.
+
+        חשבון שנפתח בטלפון נוצר לפני שנבחר קוד, אבל pin_hash מוגדר
+        nullable=False בעמודה שכבר קיימת בענן. במקום לשנות את העמודה,
+        המצב הזה מסומן בערך סנטינל שאינו גיבוב תקף ולכן אינו יכול
+        להתאים לשום קוד.
+        """
+        return bool(self.pin_hash) and self.pin_hash != PIN_NOT_SET
+
     def check_pin(self, pin):
+        if not self.has_pin:
+            return False
         return check_password_hash(self.pin_hash, str(pin))
+
+    @property
+    def registration_complete(self):
+        """
+        האם ההרשמה הסתיימה.
+
+        הסמן הוא הקוד האישי בלבד, ולא השיוך לקבוצה. חשבון שנפתח
+        בבקשת הצטרפות טלפונית נוצר בלי קוד, ולכן היעדר קוד מזהה
+        בדיוק אותו. משתמש ותיק שאין לו קבוצה הוא מצב לגיטימי —
+        שיוך נעשה גם ממסך הניהול — ואסור שייגרר בגללו למסלול הרשמה.
+        """
+        return self.has_pin
 
     def set_pin_husband(self, pin):
         """קוד נפרד לבעל. pin ריק מבטל אותו וחוזר לקוד המשותף."""
@@ -442,18 +468,54 @@ class VesetKavua(db.Model):
     established_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
-def generate_join_code(length=6):
+JOIN_CODE_LENGTH = 3
+
+
+PIN_NOT_SET = '!'
+
+
+class AppSetting(db.Model):
+    """
+    הגדרות מערכת כזוגות מפתח וערך.
+
+    נחוץ למצבים שאינם שייכים למשתמש אחד — כרגע אישור אוטומטי זמני.
+    בבסיס הנתונים ולא בזיכרון, כי ב-Cloud Run יש כמה מכונות והן
+    מתחלפות, ומצב שיושב בזיכרון היה נראה שונה בכל שיחה.
+    """
+    __tablename__ = 'app_settings'
+    key = db.Column(db.String(60), primary_key=True)
+    value = db.Column(db.String(200))
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow,
+                           onupdate=datetime.utcnow)
+
+
+def generate_join_code(length=JOIN_CODE_LENGTH):
     """
     קוד הצטרפות חדש שאינו בשימוש.
 
     ספרות בלבד, ולא מתחיל באפס כדי שלא ייבלע בהקראה או בהקלדה. הקוד לבדו
-    אינו מאשר חשבון — הוא רק משייך לקבוצה, והאישור נשאר שלב נפרד.
+    אינו מאשר חשבון — הוא רק משייך לקבוצה, והאישור נשאר שלב נפרד, ולכן
+    קוד קצר אינו פותח את המערכת אלא לכל היותר את השיוך.
+
+    בשלוש ספרות יש 900 אפשרויות בלבד, ולכן הגרלה עיוורת מתחילה להתנגש
+    כשיש הרבה קבוצות. אחרי כמה ניסיונות עוברים לסריקה, כדי שהפונקציה לא
+    תיכשל סתם כשעדיין נשאר קוד פנוי.
     """
     from secrets import choice
+
+    taken = {g.join_code for g in
+             LeaderGroup.query.with_entities(LeaderGroup.join_code).all()}
+    low, high = 10 ** (length - 1), 10 ** length - 1
+
     for _ in range(50):
         code = choice('123456789') + ''.join(
             choice('0123456789') for _ in range(length - 1))
-        if not LeaderGroup.query.filter_by(join_code=code).first():
+        if code not in taken:
+            return code
+
+    for number in range(low, high + 1):
+        code = str(number)
+        if code not in taken:
             return code
     raise RuntimeError('לא נמצא קוד הצטרפות פנוי')
 

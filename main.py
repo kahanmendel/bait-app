@@ -65,13 +65,17 @@ def create_app():
             app.logger.warning(f"db.create_all() failed: {e}")
 
         try:
-            from logic.schema import ensure_schema, ensure_join_codes
+            from logic.schema import (ensure_schema, ensure_join_codes,
+                                      shorten_join_codes)
             added = ensure_schema(db)
             if added:
                 app.logger.info(f"schema: added columns {', '.join(added)}")
             codes = ensure_join_codes(db)
             if codes:
                 app.logger.info(f"schema: generated {codes} group join codes")
+            shortened = shorten_join_codes(db)
+            if shortened:
+                app.logger.info(f"schema: shortened {shortened} join codes")
         except Exception as e:
             app.logger.warning(f"ensure_schema() failed: {e}")
 
