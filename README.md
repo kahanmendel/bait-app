@@ -428,34 +428,53 @@ python main.py            # http://127.0.0.1:5000
 `myaccount.google.com` ← Security ← 2-Step Verification ← App passwords.
 התוצאה היא 16 תווים; מזינים אותם **בלי הרווחים**.
 
-`SMTP_PASSWORD` הוא סוד ושייך ל-Secret Manager:
+**הדרך הפשוטה — קונסול, בלי טרמינל.** בכל שירות Cloud Run:
+`console.cloud.google.com/run` ← Services ← `bait-app` ← לשונית
+**Containers** ← **Add variable** ← למלא **Name** ו-**Value** ←
+**View diff & redeploy** ← **Deploy changes**. (אם הלשוניות אינן ניתנות
+לעריכה, ללחוץ קודם *Edit & deploy new revision*.)
 
-```bash
-PROJECT=project-027a37d6-72c3-49bc-9bf
+ארבעה משתנים:
 
-# הסוד עצמו — נקרא מ-stdin כדי שלא ייכנס להיסטוריית הפקודות
-printf '%s' 'APP_PASSWORD_16_TAVIM' | \
-  gcloud secrets create smtp-password --data-file=- --project=$PROJECT
+| Name | Value |
+|---|---|
+| `ALERT_EMAIL` | כתובת היעד להתראות |
+| `SMTP_HOST` | `smtp.gmail.com` |
+| `SMTP_PORT` | `587` |
+| `SMTP_USER` | אותה כתובת |
+| `SMTP_PASSWORD` | ה-App Password, בלי רווחים |
 
-# לשירות צריכה להיות הרשאת קריאה
-SA=$(gcloud run services describe bait-app --region=europe-west1 \
-       --project=$PROJECT --format='value(spec.template.spec.serviceAccountName)')
-gcloud secrets add-iam-policy-binding smtp-password \
-  --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor \
-  --project=$PROJECT
+**זה נשאר לאורך זמן.** שלב ה-Deploy ב-[cloudbuild.yaml](cloudbuild.yaml)
+מריץ `gcloud run services update` עם `--image` בלבד, ולכן כל push ל-`main`
+מחליף את הקוד ואינו נוגע במשתנים. מגדירים פעם אחת.
 
-gcloud run services update bait-app --region=europe-west1 --project=$PROJECT \
-  --update-secrets=SMTP_PASSWORD=smtp-password:latest \
-  --update-env-vars=^@^ALERT_EMAIL=you@example.com@SMTP_HOST=smtp.gmail.com@SMTP_PORT=587@SMTP_USER=you@example.com
-```
+בטרמינל זה `--update-env-vars` ו**לא** `--set-env-vars`: השני מוחק את כל
+מה שלא נכתב בו, כולל `DATABASE_URL` ו-`YEMOT_API_SECRET`. גם צריך מפריד
+`^@^`, כי כתובת מייל מכילה `@` ובלעדיו gcloud מפצל את הערך באמצע.
 
-`--update-env-vars` ולא `--set-env-vars`: השני **מוחק** את כל מה שלא נכתב
-בו, כולל `DATABASE_URL` ו-`YEMOT_API_SECRET`. המפריד `^@^` נדרש כי כתובת
-מייל מכילה `@`, ובלעדיו gcloud מפצל את הערך באמצע.
+#### סוד או משתנה רגיל
 
-אימות: במסך הניהול יש כפתור **📧 שליחת דוח מנויים למייל**. הוא מחזיר את
-סיבת הכשל במסך עצמו, ולא רק בלוג, ולכן אפשר לראות מיד אם חסר משתנה או
+`SMTP_PASSWORD` אפשר לשים ב-Secret Manager (לשונית Containers ←
+**Reference a secret**), וזו הפרקטיקה המחמירה. יש לזה מחיר: לפי
+[התיעוד](https://docs.cloud.google.com/run/docs/configuring/services/secrets),
+"if the secret retrieval process fails, the instance doesn't start" —
+כלומר סוד שנמחק או הרשאה שנשללה **מפילים את כל האתר**, לא רק את המייל.
+הקונסול גם אינו מעניק את ההרשאה לבד: צריך `roles/secretmanager.secretAccessor`
+לחשבון השירות, ידנית ב-Secret Manager.
+
+לסיסמה שכל תפקידה לשלוח התראות, משתנה סביבה רגיל הוא העסקה הטובה יותר:
+הוא אינו יכול להפיל את האתר, ו-App Password של Gmail ממילא ניתן לביטול
+נקודתי בלי לגעת בחשבון.
+
+#### אימות ותחזוקה
+
+במסך הניהול יש כפתור **📧 שליחת דוח מנויים למייל**. הוא מחזיר את סיבת
+הכשל במסך עצמו, ולא רק בלוג, ולכן אפשר לראות מיד אם חסר משתנה או
 שההתחברות נדחתה. Cloud Run חוסם יציאה בפורט 25, אבל 587 ו-465 פתוחים.
+
+מה שעלול לשבור את זה בעתיד הוא ה-App Password עצמו — ביטול שלו, או כיבוי
+2FA בחשבון, מפסיקים את השליחה. זה לא נופל בשקט: `logic/alerts.py` כותב
+`ERROR` עם הסיבה, ואותה סיבה מוצגת בכפתור הדוח.
 
 ## דוח מנויים
 
