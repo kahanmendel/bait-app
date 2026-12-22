@@ -59,7 +59,7 @@ def request_pin():
     if not user:
         return jsonify({'found': False, 'message': 'מספר לא רשום במערכת'})
 
-    return jsonify({'found': True, 'message': 'אנא הקלד את קוד ה-PIN שלך'})
+    return jsonify({'found': True, 'message': 'נא להקיש את הקוד האישי'})
 
 
 @api_bp.route('/auth/verify-pin', methods=['POST'])

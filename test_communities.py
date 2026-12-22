@@ -227,7 +227,7 @@ ok('איתור בת קבוצה לפי מספר טלפון')
 
 response = client.post('/leader/find', data={'phone': OTHER},
                        follow_redirects=True)
-assert 'אינו שייך לאף בת בקבוצה שלך' in response.get_data(as_text=True)
+assert 'אינו שייך לאף בת בקבוצה' in response.get_data(as_text=True)
 ok('איתור מספר מקבוצה אחרת נדחה')
 
 
@@ -495,7 +495,7 @@ ok('וגם מנקה את ההחרגות')
 
 page = client.get('/admin/communities').get_data(as_text=True)
 assert '/minhagim' in page and 'הגדרות והחרגות' in page
-assert 'מנה כמדריך' in page or 'בטל מדריך' in page
+assert 'מינוי כמדריך' in page or 'ביטול מדריך' in page
 ok('המסך מקשר להחרגות ולמינוי מדריך')
 
 

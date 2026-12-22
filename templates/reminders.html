@@ -3,7 +3,7 @@
 {% block content %}
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
     <h2>תזכורות אישיות</h2>
-    <a href="/reminders/add" class="btn btn-success">+ הוסף תזכורת</a>
+    <a href="/reminders/add" class="btn btn-success">+ הוספת תזכורת</a>
 </div>
 
 {% if reminders %}
@@ -37,6 +37,6 @@
     {% endfor %}
 </div>
 {% else %}
-<div class="card"><p>אין תזכורות אישיות. <a href="/reminders/add">הוסף תזכורת</a></p></div>
+<div class="card"><p>אין תזכורות אישיות. <a href="/reminders/add">הוספת תזכורת</a></p></div>
 {% endif %}
 {% endblock %}

@@ -19,7 +19,7 @@
             </td>
             <td style="padding:6px;">
                 <form method="POST" action="/admin/users/{{ user.id }}/reset-code" style="display:inline;">
-                    <button class="btn" style="background:#f39c12;color:white;font-size:11px;padding:4px 10px;">הפק קוד</button>
+                    <button class="btn" style="background:#f39c12;color:white;font-size:11px;padding:4px 10px;">הפקת קוד</button>
                 </form>
             </td>
         </tr>
@@ -33,7 +33,7 @@
         <h2 style="margin:0">👤 ניהול משתמשים</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <a href="/admin/communities" class="btn" style="background:#8e44ad;color:white;padding:8px 14px;font-size:13px;text-decoration:none;border-radius:4px">🏘️ קהילות וקבוצות</a>
-            <a href="/admin/send-report" class="btn" style="background:#3498db;color:white;padding:8px 14px;font-size:13px;text-decoration:none;border-radius:4px">📧 שלח דוח מנויים למייל</a>
+            <a href="/admin/send-report" class="btn" style="background:#3498db;color:white;padding:8px 14px;font-size:13px;text-decoration:none;border-radius:4px">📧 שליחת דוח מנויים למייל</a>
         </div>
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:14px">
@@ -73,15 +73,15 @@
                 <td style="padding:10px">
                     {% if user.id != current_user.id %}
                         {% if not user.is_approved %}
-                            <a href="/admin/approve/{{ user.id }}" class="btn btn-success" style="padding:6px 12px;font-size:12px;margin-left:4px">אשר</a>
+                            <a href="/admin/approve/{{ user.id }}" class="btn btn-success" style="padding:6px 12px;font-size:12px;margin-left:4px">אישור</a>
                         {% else %}
-                            <a href="/admin/reject/{{ user.id }}" class="btn" style="background:#f39c12;color:white;padding:6px 12px;font-size:12px;margin-left:4px">חסום</a>
+                            <a href="/admin/reject/{{ user.id }}" class="btn" style="background:#f39c12;color:white;padding:6px 12px;font-size:12px;margin-left:4px">חסימה</a>
                         {% endif %}
                         <form method="POST" action="/admin/users/{{ user.id }}/reset-code" style="display:inline;"
                               onsubmit="return confirm('להפיק קוד איפוס? הוא יוצג פעם אחת בלבד.')">
                             <button class="btn" style="background:#8e44ad;color:white;padding:6px 12px;font-size:12px;margin-left:4px">קוד איפוס</button>
                         </form>
-                        <a href="/admin/delete/{{ user.id }}" class="btn btn-danger" style="padding:6px 12px;font-size:12px" onclick="return confirm('למחוק את המשתמש?')">מחק</a>
+                        <a href="/admin/delete/{{ user.id }}" class="btn btn-danger" style="padding:6px 12px;font-size:12px" onclick="return confirm('למחוק את המשתמש?')">מחיקה</a>
                     {% else %}
                         <span style="color:#999;font-size:12px">אתה</span>
                     {% endif %}

@@ -12,11 +12,11 @@
     </p>
     {% if group.is_open %}
     <p style="font-size:12px;color:#e67e22;margin-top:6px;">
-        הקבוצה פתוחה — ההגדרות שתקבע כאן הן ברירת מחדל, וכל משתמשת רשאית לחרוג מהן בעצמה.
+        הקבוצה פתוחה — ההגדרות כאן הן ברירת מחדל, וכל משתמשת רשאית לחרוג מהן בעצמה.
     </p>
     {% else %}
     <p style="font-size:12px;color:#555;margin-top:6px;">
-        הקבוצה סגורה — רק אתה קובע מנהגים, והחרגה ליחיד נעשית מכאן.
+        הקבוצה סגורה — רק מדריך הקבוצה קובע מנהגים, והחרגה ליחיד נעשית מכאן.
     </p>
     {% endif %}
 </div>
@@ -38,7 +38,7 @@
             <label style="font-size:12px;">הערה לקבוצה</label>
             <input type="text" name="notes" value="{{ group.notes or '' }}">
         </div>
-        <button class="btn btn-primary">שמור הגדרות קבוצה</button>
+        <button class="btn btn-primary">שמירת הגדרות הקבוצה</button>
     </form>
 </div>
 
@@ -68,7 +68,7 @@
             <textarea name="body" rows="2" required style="width:100%;"
                       placeholder="ההודעה תוקרא בקול, ולכן עדיף משפט קצר וברור"></textarea>
         </div>
-        <button class="btn btn-primary">שמור הודעה</button>
+        <button class="btn btn-primary">שמירת הודעה</button>
     </form>
 
     {% if sent %}
@@ -105,11 +105,11 @@
     <h3 style="margin-bottom:10px;">בנות הקבוצה</h3>
     <form method="POST" action="/leader/find" style="display:flex;gap:8px;align-items:end;margin-bottom:12px;background:#f8f9fa;padding:10px;border-radius:8px;">
         <div><label style="font-size:12px;">איתור לפי מספר טלפון</label><input type="tel" name="phone" placeholder="05X-XXXXXXX" required></div>
-        <button class="btn btn-primary" style="font-size:13px;">חפש</button>
+        <button class="btn btn-primary" style="font-size:13px;">חיפוש</button>
     </form>
 
     <p style="font-size:12px;color:#666;margin-bottom:8px;">
-        הסטטיסטיקה כאן היא לשימוש בלבד — מספר דיווחים וותק גס. אין לך גישה
+        הסטטיסטיקה כאן היא לשימוש בלבד — מספר דיווחים וותק גס. אין גישה
         לתאריכי ראיות, לימי פרישה, להפסק טהרה או להריון.
     </p>
 

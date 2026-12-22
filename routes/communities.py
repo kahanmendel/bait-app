@@ -24,7 +24,7 @@ def admin_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
         if not current_user.is_authenticated or not current_user.is_admin:
-            flash('אין לך הרשאה לעמוד זה', 'danger')
+            flash('אין הרשאה לעמוד זה', 'danger')
             return redirect(url_for('dashboard.index'))
         return f(*args, **kwargs)
     return decorated

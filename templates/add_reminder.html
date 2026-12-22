@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ 'עריכת' if reminder else 'הוסף' }} תזכורת{% endblock %}
+{% block title %}{{ 'עריכת' if reminder else 'הוספת' }} תזכורת{% endblock %}
 {% block content %}
 <div class="card" style="max-width:500px;margin:0 auto;">
     <h2 style="margin-bottom:24px;">{{ 'עריכת' if reminder else 'הוספת' }} תזכורת אישית</h2>
@@ -37,7 +37,7 @@
             </select>
         </div>
         <div style="display:flex;gap:12px;">
-            <button class="btn btn-success" style="flex:1">שמור</button>
+            <button class="btn btn-success" style="flex:1">שמירה</button>
             <a href="/reminders" class="btn btn-danger" style="flex:1;text-align:center;">ביטול</a>
         </div>
     </form>

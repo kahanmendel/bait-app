@@ -24,7 +24,7 @@ def login():
                 if user.status == 'rejected':
                     flash('החשבון נחסם. נא לפנות למנהל המערכת.', 'danger')
                 else:
-                    flash('החשבון ממתין לאישור מנהל. נסה שוב מאוחר יותר.',
+                    flash('החשבון ממתין לאישור מנהל. נא לנסות שוב מאוחר יותר.',
                           'danger')
                 return render_template('login.html')
             if note_strength(user, pin, phone):
@@ -66,7 +66,7 @@ def register():
                 flash('קוד ההצטרפות אינו מוכר', 'danger')
                 return render_template('register.html', cities=locations.CITIES)
         elif not is_super:
-            flash('נא להקיש את קוד ההצטרפות שקיבלת מהמדריך', 'danger')
+            flash('נא להקיש את קוד ההצטרפות שהתקבל מהמדריך', 'danger')
             return render_template('register.html', cities=locations.CITIES)
 
         user = User(
@@ -86,7 +86,7 @@ def register():
             flash('ברוך הבא, מנהל!', 'success')
             return redirect(url_for('dashboard.index'))
         else:
-            flash('נרשמת בהצלחה! החשבון ממתין לאישור מנהל.', 'info')
+            flash('ההרשמה הושלמה. החשבון ממתין לאישור מנהל.', 'info')
             return redirect(url_for('auth.login'))
 
     return render_template('register.html', cities=locations.CITIES)
@@ -105,7 +105,7 @@ def logout():
 # מי רשומה במערכת. ראה logic/reset.py.
 
 SAME_ANSWER = ('אם המספר רשום במערכת, נשלחה בקשת איפוס. '
-               'הקוד יימסר אליך בטלפון. אם לא קיבלת אותו תוך כמה דקות, '
+               'הקוד יימסר בטלפון. אם הוא לא התקבל תוך כמה דקות, '
                'נא לפנות למדריך הקבוצה.')
 
 

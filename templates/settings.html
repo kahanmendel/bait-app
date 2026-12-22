@@ -45,7 +45,7 @@
         <div class="form-group">
             <label>
                 <input type="checkbox" name="clear_pin_husband">
-                בטל את הקוד הנפרד של הבעל וחזור לקוד משותף
+                ביטול הקוד הנפרד של הבעל וחזרה לקוד משותף
             </label>
         </div>
         {% endif %}
@@ -106,7 +106,7 @@
         </div>
 {% else %}
         <div style="background:#f8f9fa;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px;color:#555;">
-            אינך משויכת לקהילה, ולכן המנהגים כאן אישיים לחלוטין.
+            החשבון אינו משויך לקהילה, ולכן המנהגים כאן אישיים לחלוטין.
         </div>
 {% endif %}
 
@@ -185,10 +185,10 @@
             <label>מפתח לחיבור ימות המשיח</label>
             <input type="text" value="{{ current_user.api_key }}" readonly
                    style="font-family:monospace;font-size:12px;background:#f0f0f0;">
-            <small style="color:#666;">שלח מפתח זה לימות המשיח. אל תשתף אותו עם אחרים.</small>
+            <small style="color:#666;">יש למסור מפתח זה לימות המשיח בלבד, ולא לשתף אותו.</small>
         </div>
 
-        <button class="btn btn-primary" style="width:100%;margin-top:8px;">שמור הגדרות</button>
+        <button class="btn btn-primary" style="width:100%;margin-top:8px;">שמירת הגדרות</button>
     </form>
 </div>
 

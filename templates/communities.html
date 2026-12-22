@@ -42,7 +42,7 @@
             </select>
         </div>
         <div style="flex:1;"><label style="font-size:12px;">הערה</label><input type="text" name="notes"></div>
-        <button class="btn btn-primary">הוסף קהילה</button>
+        <button class="btn btn-primary">הוספת קהילה</button>
     </form>
 </div>
 
@@ -88,7 +88,7 @@
                 </div>
                 {% endfor %}
             </div>
-            <button class="btn btn-primary" style="margin-top:12px;">שמור קהילה</button>
+            <button class="btn btn-primary" style="margin-top:12px;">שמירת קהילה</button>
         </form>
     </details>
 
@@ -135,7 +135,7 @@
                 </div>
                 {% endfor %}
             </div>
-            <button class="btn btn-primary" style="margin-top:10px;font-size:12px;padding:6px 12px;">שמור קבוצה</button>
+            <button class="btn btn-primary" style="margin-top:10px;font-size:12px;padding:6px 12px;">שמירת קבוצה</button>
         </form>
         <form method="POST" action="/admin/groups/{{ group.id }}/code" style="display:inline;"
               onsubmit="return confirm('הקוד הקודם יפסיק לעבוד. להחליף?')">
@@ -163,17 +163,17 @@
                     {% if not m.is_leader %}
                     <form method="POST" action="/admin/users/{{ m.id }}/assign" style="display:inline;">
                         <input type="hidden" name="leads_group_id" value="{{ group.id }}">
-                        <button class="btn" style="background:#8e44ad;color:white;font-size:11px;padding:3px 8px;" title="המדריך מקבל מסך ניהול לקבוצה ותפריט ניהול בטלפון">מנה כמדריך</button>
+                        <button class="btn" style="background:#8e44ad;color:white;font-size:11px;padding:3px 8px;" title="המדריך מקבל מסך ניהול לקבוצה ותפריט ניהול בטלפון">מינוי כמדריך</button>
                     </form>
                     {% else %}
                     <form method="POST" action="/admin/users/{{ m.id }}/assign" style="display:inline;">
                         <input type="hidden" name="leads_group_id" value="">
-                        <button class="btn" style="background:#95a5a6;color:white;font-size:11px;padding:3px 8px;">בטל מדריך</button>
+                        <button class="btn" style="background:#95a5a6;color:white;font-size:11px;padding:3px 8px;">ביטול מדריך</button>
                     </form>
                     {% endif %}
                     <form method="POST" action="/admin/users/{{ m.id }}/assign" style="display:inline;">
                         <input type="hidden" name="group_id" value="">
-                        <button class="btn" style="background:#95a5a6;color:white;font-size:11px;padding:3px 8px;">הסר מהקבוצה</button>
+                        <button class="btn" style="background:#95a5a6;color:white;font-size:11px;padding:3px 8px;">הסרה מהקבוצה</button>
                     </form>
                 </td>
             </tr>
@@ -192,7 +192,7 @@
         <input type="hidden" name="community_id" value="{{ community.id }}">
         <div><label style="font-size:12px;">קבוצה חדשה (רב או מדריך)</label><input type="text" name="name" required style="min-width:180px;"></div>
         <div style="flex:1;"><label style="font-size:12px;">הערה</label><input type="text" name="notes"></div>
-        <button class="btn btn-success">הוסף קבוצה</button>
+        <button class="btn btn-success">הוספת קבוצה</button>
     </form>
     </div>
 </details>
@@ -208,7 +208,7 @@
     <p style="color:#666;font-size:13px;margin-top:12px;">כולן משויכות לקבוצה.</p>
     {% else %}
     <p style="font-size:12px;color:#666;margin:12px 0 8px;">
-        משתמשת שאינה משויכת שולטת במנהגים שלה בעצמה. שיוך אינו מנקה החרגות
+        משתמשת שאינה משויכת שולטת במנהגים שלה בעצמה. שיוך אינו מניקוי החרגות
         קיימות — יש לסמן את התיבה כדי שתירש מהקבוצה.
     </p>
     <table style="width:100%;font-size:13px;border-collapse:collapse;">
@@ -220,13 +220,13 @@
             <td style="padding:6px;">
                 <form method="POST" action="/admin/users/{{ u.id }}/assign" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                     <select name="group_id" required style="font-size:12px;">
-                        <option value="">בחר קבוצה…</option>
+                        <option value="">בחירת קבוצה…</option>
                         {% for c in communities %}{% for g in c.groups %}
                         <option value="{{ g.id }}">{{ c.name }} / {{ g.name }}</option>
                         {% endfor %}{% endfor %}
                     </select>
-                    <label style="font-size:11px;"><input type="checkbox" name="clear_overrides" value="1" checked> נקה החרגות</label>
-                    <button class="btn btn-primary" style="font-size:11px;padding:4px 10px;">שייך</button>
+                    <label style="font-size:11px;"><input type="checkbox" name="clear_overrides" value="1" checked> ניקוי החרגות</label>
+                    <button class="btn btn-primary" style="font-size:11px;padding:4px 10px;">שיוך</button>
                 </form>
             </td>
         </tr>

@@ -131,7 +131,7 @@ def find_member():
         target = User.query.filter_by(phone_husband=phone,
                                       group_id=group.id).first()
     if target is None:
-        flash(f'המספר {phone} אינו שייך לאף בת בקבוצה שלך', 'danger')
+        flash(f'המספר {phone} אינו שייך לאף בת בקבוצה', 'danger')
         return redirect(url_for('leader.index'))
     return redirect(url_for('leader.member', user_id=target.id))
 
@@ -181,7 +181,7 @@ def send_message():
             target_user = User.query.filter_by(phone_husband=phone,
                                                group_id=group.id).first()
         if target_user is None:
-            flash(f'המספר {phone} אינו שייך לאף בת בקבוצה שלך', 'danger')
+            flash(f'המספר {phone} אינו שייך לאף בת בקבוצה', 'danger')
             return redirect(url_for('leader.index'))
 
     message = messages.create(group, current_user, target_user=target_user,

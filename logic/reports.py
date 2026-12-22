@@ -150,9 +150,9 @@ def build_users_report():
             body += _describe(user, stats, index)
 
     if counts['pending'] == 1:
-        body += ['', 'יש חשבון אחד שממתין לאישור שלך במסך הניהול.']
+        body += ['', 'יש חשבון אחד שממתין לאישור במסך הניהול.']
     elif counts['pending']:
-        body += ['', f'יש {counts["pending"]} חשבונות שממתינים לאישור שלך '
+        body += ['', f'יש {counts["pending"]} חשבונות שממתינים לאישור '
                      'במסך הניהול.']
 
     subject = (f'bait-app: דוח מנויים — {len(users)} חשבונות, '

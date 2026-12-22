@@ -16,7 +16,7 @@ def admin_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
         if not current_user.is_authenticated or not current_user.is_admin:
-            flash('אין לך הרשאה לעמוד זה', 'danger')
+            flash('אין הרשאה לעמוד זה', 'danger')
             return redirect(url_for('dashboard.index'))
         return f(*args, **kwargs)
     return decorated
@@ -69,7 +69,7 @@ def reject(user_id):
 def delete(user_id):
     user = User.query.get_or_404(user_id)
     if user.id == current_user.id:
-        flash('לא ניתן למחוק את עצמך', 'danger')
+        flash('לא ניתן למחוק את החשבון המחובר', 'danger')
         return redirect(url_for('admin.index'))
     db.session.delete(user)
     db.session.commit()

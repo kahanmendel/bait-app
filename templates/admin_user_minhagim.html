@@ -51,17 +51,17 @@
             </div>
             {% endfor %}
         </div>
-        <button class="btn btn-primary" style="margin-top:12px;">שמור החרגה</button>
+        <button class="btn btn-primary" style="margin-top:12px;">שמירת החרגה</button>
     </form>
 
     <form method="POST" style="margin-top:10px;display:inline;">
         <input type="hidden" name="clear_overrides" value="1">
-        <button class="btn" style="background:#e67e22;color:white;">נקה את כל ההחרגות</button>
+        <button class="btn" style="background:#e67e22;color:white;">ניקוי כל ההחרגות</button>
     </form>
     <form method="POST" action="/admin/users/{{ target.id }}/reset-code"
           style="margin-top:10px;display:inline;"
           onsubmit="return confirm('להפיק קוד איפוס? הוא יוצג פעם אחת בלבד.')">
-        <button class="btn" style="background:#8e44ad;color:white;">הפק קוד איפוס</button>
+        <button class="btn" style="background:#8e44ad;color:white;">הפקת קוד איפוס</button>
     </form>
 
     <p style="margin-top:14px;font-size:13px;">
