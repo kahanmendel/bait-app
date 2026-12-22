@@ -410,7 +410,10 @@ python main.py            # http://127.0.0.1:5000
 [logic/alerts.py](logic/alerts.py) שולח SMTP. ההתראה נשלחת מתוך בקשה חיה,
 לפעמים בלב שיחה טלפונית, ולכן:
 
-- **timeout של 5 שניות**, כדי שהתראה לא תתקע שיחה.
+- **timeout של 5 שניות** בהתראה, כדי שהתראה לא תתקע שיחה. דוח שהמנהל
+  ביקש או ש-Scheduler הפעיל אינו בשיחה ומקבל **20 שניות**, כי ל-Gmail
+  לבדו לוקח כמה שניות ל-STARTTLS ול-login — ב-5 שניות הדוח היה נכשל
+  לשווא. ראו `SMTP_TIMEOUT_ALERT` ו-`SMTP_TIMEOUT_REPORT`.
 - **איחוד לפי מזהה תקלה** — מייל אחד לשעה לכל `key`, דרך טבלת `alert_log`.
   תקלה חוזרת לא מייצרת מייל על כל ראייה. הטבלה בבסיס הנתונים ולא בזיכרון,
   כי ב-Cloud Run יש כמה מכונות והן מתחלפות.
@@ -419,8 +422,40 @@ python main.py            # http://127.0.0.1:5000
 - אם ההתראות אינן מוגדרות, זה עצמו נכתב ללוג כ-`ERROR` עם שמות המשתנים
   החסרים — כדי שחוסר הגדרה לא יהפוך בעצמו לשתיקה.
 
-ב-Gmail נדרשת **App Password** ולא סיסמת החשבון, והחשבון חייב 2FA.
-`SMTP_PASSWORD` שייך ל-Secret Manager; שאר ההגדרות אינן סודות.
+#### הגדרה בפועל
+
+ב-Gmail נדרשת **App Password** ולא סיסמת החשבון, והחשבון חייב 2FA:
+`myaccount.google.com` ← Security ← 2-Step Verification ← App passwords.
+התוצאה היא 16 תווים; מזינים אותם **בלי הרווחים**.
+
+`SMTP_PASSWORD` הוא סוד ושייך ל-Secret Manager:
+
+```bash
+PROJECT=project-027a37d6-72c3-49bc-9bf
+
+# הסוד עצמו — נקרא מ-stdin כדי שלא ייכנס להיסטוריית הפקודות
+printf '%s' 'APP_PASSWORD_16_TAVIM' | \
+  gcloud secrets create smtp-password --data-file=- --project=$PROJECT
+
+# לשירות צריכה להיות הרשאת קריאה
+SA=$(gcloud run services describe bait-app --region=europe-west1 \
+       --project=$PROJECT --format='value(spec.template.spec.serviceAccountName)')
+gcloud secrets add-iam-policy-binding smtp-password \
+  --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor \
+  --project=$PROJECT
+
+gcloud run services update bait-app --region=europe-west1 --project=$PROJECT \
+  --update-secrets=SMTP_PASSWORD=smtp-password:latest \
+  --update-env-vars=^@^ALERT_EMAIL=you@example.com@SMTP_HOST=smtp.gmail.com@SMTP_PORT=587@SMTP_USER=you@example.com
+```
+
+`--update-env-vars` ולא `--set-env-vars`: השני **מוחק** את כל מה שלא נכתב
+בו, כולל `DATABASE_URL` ו-`YEMOT_API_SECRET`. המפריד `^@^` נדרש כי כתובת
+מייל מכילה `@`, ובלעדיו gcloud מפצל את הערך באמצע.
+
+אימות: במסך הניהול יש כפתור **📧 שליחת דוח מנויים למייל**. הוא מחזיר את
+סיבת הכשל במסך עצמו, ולא רק בלוג, ולכן אפשר לראות מיד אם חסר משתנה או
+שההתחברות נדחתה. Cloud Run חוסם יציאה בפורט 25, אבל 587 ו-465 פתוחים.
 
 ## דוח מנויים
 

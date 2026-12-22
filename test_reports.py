@@ -37,8 +37,9 @@ def ok(label):
 sent = []
 
 
-def fake_deliver(config, subject, body):
-    sent.append({'to': config['to'], 'subject': subject, 'body': body})
+def fake_deliver(config, subject, body, timeout):
+    sent.append({'to': config['to'], 'subject': subject, 'body': body,
+                 'timeout': timeout})
 
 
 with app.app_context():
@@ -126,7 +127,7 @@ assert 'ממתינים לאישור (1)' in sent[0]['body']
 ok(f'עם הסוד נשלח מייל אחד — {payload["detail"]}')
 
 
-def exploding(config, subject, body):
+def exploding(config, subject, body, timeout):
     raise OSError('שרת לא זמין')
 
 
@@ -192,5 +193,25 @@ with app.app_context():
     assert target.status == 'approved'
 ok('חשבון שאושר מחדש אינו נשאר מסומן כנדחה')
 
+
+
+print('\n=== timeout לפי נתיב ===')
+
+# ההתראה נשלחת מתוך בקשה חיה, לפעמים בלב שיחה, ולכן ויתור מהיר.
+# הדוח אינו בשיחה, ול-Gmail לבדו לוקח כמה שניות ל-STARTTLS ול-login.
+sent.clear()
+alerts_module._deliver = fake_deliver
+try:
+    with app.app_context():
+        alerts_module.send_alert('תקלה', 'גוף', key='timeout-check')
+        alerts_module.send_email('דוח', 'גוף')
+finally:
+    alerts_module._deliver = original_deliver
+
+assert len(sent) == 2, len(sent)
+assert sent[0]['timeout'] == alerts_module.SMTP_TIMEOUT_ALERT == 5, sent[0]
+assert sent[1]['timeout'] == alerts_module.SMTP_TIMEOUT_REPORT == 20, sent[1]
+assert sent[0]['timeout'] < sent[1]['timeout']
+ok('התראה מוותרת אחרי 5 שניות, דוח ממתין עד 20')
 
 print('\n\nALL REPORT TESTS PASSED')

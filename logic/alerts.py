@@ -26,8 +26,11 @@ from flask import current_app
 from extensions import db
 from models import AlertLog
 
-# התראה לא תעכב שיחה טלפונית יותר מזה
-SMTP_TIMEOUT = 5
+# התראה על תקלה נשלחת מתוך בקשה חיה, לפעמים בלב שיחה טלפונית, ולכן
+# היא מוותרת מהר. דוח שהמנהל ביקש או ש-Scheduler הפעיל אינו בשיחה
+# ויכול להמתין: ל-Gmail לבדו לוקח כמה שניות ל-STARTTLS ול-login
+SMTP_TIMEOUT_ALERT = 5
+SMTP_TIMEOUT_REPORT = 20
 # ברירת מחדל: מייל אחד לשעה לכל סוג תקלה
 DEFAULT_MIN_INTERVAL_HOURS = 1
 
@@ -96,7 +99,7 @@ def _record(key, subject, delivered):
         _log('warning', 'alerts: רישום ההתראה בבסיס הנתונים נכשל')
 
 
-def _deliver(config, subject, body):
+def _deliver(config, subject, body, timeout):
     message = EmailMessage()
     message['Subject'] = subject
     message['From'] = config['sender']
@@ -106,10 +109,10 @@ def _deliver(config, subject, body):
 
     if config['port'] == 465:
         server = smtplib.SMTP_SSL(config['host'], config['port'],
-                                  timeout=SMTP_TIMEOUT)
+                                  timeout=timeout)
     else:
         server = smtplib.SMTP(config['host'], config['port'],
-                              timeout=SMTP_TIMEOUT)
+                              timeout=timeout)
     try:
         if config['port'] != 465:
             server.starttls()
@@ -122,12 +125,15 @@ def _deliver(config, subject, body):
             pass
 
 
-def send_email(subject, body):
+def send_email(subject, body, timeout=SMTP_TIMEOUT_REPORT):
     """
     שולח מייל יחיד, בלי איחוד ובלי רישום. מחזיר (האם יצא, הסבר).
 
     ההסבר מיועד להצגה למנהל — נתיב הדוח מחזיר אותו כדי שלא יצטרך לחפש בלוג
     למה המייל לא הגיע.
+
+    ברירת המחדל של ה-timeout היא זו של הדוח, כי כאן אין שיחה שממתינה.
+    send_alert מעביר את הקצר.
     """
     config = _config()
     missing = _missing(config)
@@ -138,7 +144,7 @@ def send_email(subject, body):
         return False, reason
 
     try:
-        _deliver(config, subject, body)
+        _deliver(config, subject, body, timeout)
     except (smtplib.SMTPException, socket.error, OSError) as exc:
         reason = f'{exc.__class__.__name__}: {exc}'
         _log('error', f'alerts: השליחה נכשלה ({reason}). ההודעה: {subject}')
@@ -161,13 +167,14 @@ def send_alert(subject, body, *, key,
     """
     if _missing(_config()):
         # חוסר הגדרה מדווח כבר ב-send_email, ואין מה לרשום כניסיון
-        send_email(subject, body)
+        send_email(subject, body, timeout=SMTP_TIMEOUT_ALERT)
         return False
 
     if _recently_sent(key, min_interval_hours):
         _log('info', f'alerts: התראה על {key} נשלחה לאחרונה, מאוחד')
         return False
 
-    delivered, _reason = send_email(subject, body)
+    delivered, _reason = send_email(subject, body,
+                                    timeout=SMTP_TIMEOUT_ALERT)
     _record(key, subject, delivered=delivered)
     return delivered

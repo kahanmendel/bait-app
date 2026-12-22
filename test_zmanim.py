@@ -154,7 +154,7 @@ with app.app_context():
                        'SMTP_USER': 'me@example.com', 'SMTP_PASSWORD': 'pw'})
     delivered = []
     original_deliver = alerts_module._deliver
-    alerts_module._deliver = lambda config, subject, body: delivered.append(subject)
+    alerts_module._deliver = lambda config, subject, body, timeout: delivered.append(subject)
     try:
         assert alerts_module.send_alert('ראשונה', 'גוף', key='dup') is True
         assert alerts_module.send_alert('שנייה', 'גוף', key='dup') is False
