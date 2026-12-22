@@ -89,6 +89,10 @@ def config_status():
     return {
         'ready': not missing,
         'missing': missing,
+        # כתובות, לא סודות: היעד והשולח מוצגים למנהל כדי שיראה לאן
+        # ההתראות הולכות בלי לחפש בהגדרות הענן. הסיסמה לעולם לא כאן
+        'to': config['to'] or '',
+        'sender': config['sender'] or '',
         'present': [name for name in
                     ('ALERT_EMAIL', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD')
                     if name not in missing],

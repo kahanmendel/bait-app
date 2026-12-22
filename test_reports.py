@@ -220,7 +220,14 @@ print('\n=== אבחון הגדרת המייל במסך הניהול ===')
 status = alerts_module.config_status()
 assert status['ready'] is True, status
 assert status['missing'] == [], status
-ok('עם כל המשתנים האבחון מדווח שהשליחה מוגדרת')
+assert status['to'] == 'admin@example.com', status
+assert status['sender'] == 'admin@example.com', status
+ok('עם כל המשתנים האבחון מדווח שהשליחה מוגדרת, ולאן')
+
+page = client.get('/admin').get_data(as_text=True)
+assert 'admin@example.com' in page, 'היעד אינו מוצג למנהל'
+assert os.environ['SMTP_PASSWORD'] not in page, 'הסיסמה הודלפה'
+ok('המסך מראה מאיפה ולאן, בלי הסיסמה')
 
 page = client.get('/admin').get_data(as_text=True)
 assert 'שליחת המייל אינה מוגדרת' not in page
